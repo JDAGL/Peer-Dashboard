@@ -27,7 +27,7 @@
 
   #app { padding:24px 32px; }
   header { display:flex; justify-content:space-between; align-items:center; gap:16px; }
-  header h1 { color:var(--purple); font-size:28px; margin:0; }
+  header h1 { color:#0b0b0b; font-size:28px; margin:0; }
   .user { font-size:13px; color:#555; }
   .ghost { background:#fff; border:1px solid var(--navy); color:var(--navy); padding:6px 12px; margin-left:10px; }
   nav { margin:16px 0 18px; border-bottom:1px solid var(--line); }
@@ -46,7 +46,7 @@
   .tablewrap { overflow-x:auto; }
   table { border-collapse:collapse; width:100%; font-size:13px; font-variant-numeric:tabular-nums; }
   th { background:var(--navy); color:#fff; padding:8px 9px; text-align:right; vertical-align:bottom; font-weight:bold; cursor:pointer; white-space:normal; min-width:72px; }
-  th.grp { background:#3b3986; text-align:center; cursor:default; font-size:12px; }
+  th.grp { background:#3b3986; text-align:center; cursor:default; font-size:13px; letter-spacing:0.2px; }
   th:first-child, td:first-child { text-align:left; position:sticky; left:0; }
   th:first-child { z-index:1; min-width:200px; }
   td { padding:8px 9px; text-align:right; border-bottom:1px solid var(--line); white-space:nowrap; background:#fff; }
@@ -106,6 +106,8 @@
   table.scorecard tbody tr:not(.cohort-row) { cursor:pointer; } table.scorecard tbody tr:not(.cohort-row):hover td { background:#f4f4f8; }
   .bar-wrap { display:inline-flex; align-items:center; gap:8px; } .bar-wrap .num { font-variant-numeric:tabular-nums; }
   td.flag { color:#b3261e; font-size:12px; white-space:nowrap; } .muted { color:#898781; font-size:12px; }
+  .trend-head { display:flex; align-items:center; gap:14px; } .trend-head select { padding:5px; border:1px solid #c9c9d6; }
+  table.capital-table th { max-width:110px; }
   .heat-wrap { overflow-x:auto; }
   table.heat { border-collapse:separate; border-spacing:2px; width:auto; font-size:12px; }
   table.heat th { background:#fff; color:#52514e; font-weight:600; text-align:center; padding:4px 2px; min-width:56px; cursor:default; }
@@ -155,13 +157,14 @@
 
 <div id="app" class="hidden">
   <header>
-    <h1>Peer comparison</h1>
+    <h1>Performance Benchmarking</h1>
     <div><span class="user" id="who"></span><button class="ghost" id="signout">Sign out</button></div>
   </header>
   <nav id="tabs">
     <button data-tab="dash" class="on">Summary Results</button>
     <button data-tab="charts">Charts</button>
     <button data-tab="reserving">Reserving Detail</button>
+    <button data-tab="capital">Capital</button>
     <button data-tab="upload" id="uploadTab" class="hidden">Upload data</button>
   </nav>
 
@@ -174,7 +177,8 @@
         <label>Fiscal year <select id="fy"></select></label>
         <label id="qWrap">Quarter <select id="q"></select></label>
         <span class="period" id="periodLabel"></span>
-        <label style="margin-left:auto">My company <select id="self"></select></label>
+        <span style="margin-left:auto">Listing</span>
+        <div class="toggle" id="listing"><button data-l="all">All</button><button data-l="us" title="Listed in the US (NYSE / Nasdaq), including Bermuda-domiciled companies">US-listed</button><button data-l="london" title="Listed on the London Stock Exchange">London-listed</button></div>
       </div>
       <div class="tablewrap">
         <table>
@@ -186,8 +190,9 @@
       <p class="legend">
         Same calculations as the workbook's Summary tab: ratios are % of net premiums earned (NPE), NPE-weighted across quarters; YTD and Annual use reported year-to-date figures where entered; YoY changes are in percentage points (pts).
         Coverage shows quarters with data / quarters in view; <span class="warn">amber</span> means the figure is incomplete. An <span class="warn">amber</span> YoY figure means the prior-year period has a different number of quarters filled, so the comparison is not like-for-like.
-        Averages and median exclude your company when one is selected. Rank: 1 = best (lower is better for ratios and their changes).
-        Your company's figures are <span class="good">green</span> when better than the peer median and <span class="bad">red</span> when worse.
+        Ascot is pinned to the top once its tab is in the workbook; it is excluded from the averages and median and always shown whatever the listing filter. Rank: 1 = best among the companies shown (lower is better for ratios and their changes).
+        Ascot's figures are <span class="good">green</span> when better than the peer median and <span class="bad">red</span> when worse.
+        US-listed = NYSE / Nasdaq (including Bermuda-domiciled companies); London-listed = Beazley, Hiscox, Lancashire, Conduit.
         † Operating ROE calculated from operating income and book value because none was reported.
         Click a column heading to sort.
       </p>
@@ -228,11 +233,24 @@
     </div>
   </section>
 
+  <section id="capital" class="hidden">
+    <p class="sub" id="capInfo"></p>
+    <div id="capEmpty" class="empty hidden">No capital data yet. Use <b>Upload data</b> to load the PC_Peer_Capital_ROE workbook.</div>
+    <div id="capBody" class="hidden">
+      <div class="controls">
+        <div class="toggle" id="cView"><button data-v="q">Quarter (annualized)</button><button data-v="ttm">TTM</button></div>
+        <label>As of <select id="cAsOf"></select></label>
+        <label>Cohort <select id="cCohort"></select></label>
+      </div>
+      <div id="capArea"></div>
+    </div>
+  </section>
+
   <section id="upload" class="hidden">
     <div class="card">
       <h2>1. Choose the workbook</h2>
       <input type="file" id="file" accept=".xlsx,.xlsm">
-      <p class="sub" style="margin-top:10px">Choose either workbook: the <b>P&amp;C Peer Financials Tracker</b> (Summary Results and Charts) or the <b>P&amp;C Peer Reserve Development Components</b> workbook (Reserving Detail). The site recognises which one it is. The file is read in your browser and only its figures are saved.</p>
+      <p class="sub" style="margin-top:10px">Choose either workbook: the <b>P&amp;C Peer Financials Tracker</b> (Summary Results and Charts) or the <b>P&amp;C Peer Reserve Development Components</b> workbook (Reserving Detail) or the <b>PC_Peer_Capital_ROE</b> workbook (Capital). The site recognises which one it is. The file is read in your browser and only its figures are saved.</p>
       <div id="preview"></div>
       <button class="primary hidden" id="publish">Publish to dashboard</button>
       <p id="upMsg" class="msg"></p>
@@ -250,6 +268,8 @@ import { VIEW_TYPES, METRICS, compute, stats, ranks, latestPeriod } from "./engi
 import { parseWorkbook, parseReserveWorkbook, isReserveWorkbook } from "./parse.js";
 import { renderReserves, buildModel, qLabel, MEASURES as R_MEASURES } from "./reserves.js";
 import { renderSummary, COHORTS } from "./reserves_summary.js";
+import { parseCapitalWorkbook, isCapitalWorkbook, buildCapital } from "./capital.js";
+import { renderCapital } from "./capital_page.js";
 import { renderCharts, SERIES_COLORS } from "./charts.js";
 
 const $ = (id) => document.getElementById(id);
@@ -262,8 +282,9 @@ if (!cfg.SUPABASE_URL || !cfg.SUPABASE_PUBLISHABLE_KEY || cfg.SUPABASE_PUBLISHAB
 }
 const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_PUBLISHABLE_KEY);
 
-const state = { data: null, meta: null, isEditor: false, self: "", view: { type: "Quarterly", fy: null, q: null }, sort: null, parsed: null, tab: "dash",
+const state = { data: null, meta: null, isEditor: false, self: "", view: { type: "Quarterly", fy: null, q: null }, listing: "all", sort: null, parsed: null, tab: "dash",
   charts: { metric: "cr", metricX: "gpwGrowth", picks: null, slots: {}, shape: "bars", hidden: [] },
+  cap: null, capMeta: null, cst: { view: "q", asOf: null, cohort: "all", company: null, sort: null },
   res: null, resMeta: null, rst: { measure: "pct", sort: "name", pick: null, cohort: "all", asOf: null } };
 try { const c = JSON.parse(localStorage.getItem("chartOpts") || "null"); if (c) Object.assign(state.charts, c); } catch {}
 try { const v = JSON.parse(localStorage.getItem("dashView") || "null"); if (v) state.view = v; } catch {}
@@ -277,12 +298,19 @@ const fmt = (v, kind) => {
 };
 const when = (t) => new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
+// Ascot is "my company": found by name or ticker in the workbook.
+const LONDON = new Set(["BEZ", "HSX", "LRE", "CRE"]);
+function detectSelf(data) {
+  const c = (data?.companies || []).find((x) => /ascot/i.test(x.name || "") || /ascot/i.test(x.ticker || ""));
+  return c ? c.ticker : "";
+}
+
 // ---------- Data loading ----------
 async function loadData() {
   // Newest upload of each kind: the tracker (no kind / "tracker") and the reserve workbook ("reserves").
   const { data: list, error } = await sb.from("dash_uploads").select("id, uploaded_at, uploaded_by_email, file_name, kind:data->>kind").order("id", { ascending: false }).limit(200);
   if (error) { $("dataInfo").textContent = "Could not load data: " + error.message + " (has setup.sql been run?)"; return; }
-  const trRow = list.find((r) => !r.kind || r.kind === "tracker"), rsRow = list.find((r) => r.kind === "reserves");
+  const trRow = list.find((r) => !r.kind || r.kind === "tracker"), rsRow = list.find((r) => r.kind === "reserves"), cpRow = list.find((r) => r.kind === "capital");
   const fetchData = async (id) => { const { data, error: e } = await sb.from("dash_uploads").select("data").eq("id", id).single(); if (e) throw e; return data.data; };
   const info = (r) => `Data from ${r.file_name || "workbook"}, uploaded ${when(r.uploaded_at)}${r.uploaded_by_email ? " by " + r.uploaded_by_email : ""}.`;
   // reserves
@@ -290,13 +318,18 @@ async function loadData() {
   catch (e) { state.res = null; $("resInfo").textContent = "Could not load reserve data: " + e.message; }
   if (state.res) $("resInfo").textContent = info(rsRow);
   $("resEmpty").classList.toggle("hidden", !!state.res); $("resBody").classList.toggle("hidden", !state.res);
+  // capital
+  try { state.cap = cpRow ? await fetchData(cpRow.id) : null; state.capMeta = cpRow || null; }
+  catch (e) { state.cap = null; $("capInfo").textContent = "Could not load capital data: " + e.message; }
+  if (state.cap) $("capInfo").textContent = info(cpRow);
+  $("capEmpty").classList.toggle("hidden", !!state.cap); $("capBody").classList.toggle("hidden", !state.cap);
+  if (state.tab === "capital") renderCapitalTab();
   // tracker
   if (!trRow) { state.data = null; $("noData").classList.remove("hidden"); $("dashBody").classList.add("hidden"); $("dataInfo").textContent = ""; if (state.tab === "reserving") renderReservingTab(); return; }
   try { state.data = await fetchData(trRow.id); } catch (e) { $("dataInfo").textContent = "Could not load data: " + e.message; return; }
   state.meta = trRow;
   $("dataInfo").textContent = info(trRow);
-  const { data: s } = await sb.from("dash_settings").select("value").eq("key", "self_ticker").maybeSingle();
-  state.self = s?.value || "";
+  state.self = detectSelf(state.data);
   const years = [...new Set(state.data.periods.map((p) => p.fy))];
   if (!years.includes(state.view.fy)) Object.assign(state.view, latestPeriod(state.data));
   $("noData").classList.add("hidden"); $("dashBody").classList.remove("hidden");
@@ -305,7 +338,7 @@ async function loadData() {
 
 async function loadHistory() {
   const { data } = await sb.from("dash_uploads").select("uploaded_at, file_name, uploaded_by_email, kind:data->>kind").order("id", { ascending: false }).limit(12);
-  $("history").innerHTML = (data || []).map((r) => `<tr><td>${esc(when(r.uploaded_at))}</td><td>${r.kind === "reserves" ? "Reserves" : "Tracker"}</td><td>${esc(r.file_name)}</td><td>${esc(r.uploaded_by_email)}</td></tr>`).join("") || `<tr><td colspan="4">None yet</td></tr>`;
+  $("history").innerHTML = (data || []).map((r) => `<tr><td>${esc(when(r.uploaded_at))}</td><td>${r.kind === "reserves" ? "Reserves" : r.kind === "capital" ? "Capital" : "Tracker"}</td><td>${esc(r.file_name)}</td><td>${esc(r.uploaded_by_email)}</td></tr>`).join("") || `<tr><td colspan="4">None yet</td></tr>`;
 }
 
 // ---------- Dashboard ----------
@@ -316,10 +349,7 @@ function renderControls() {
   $("fy").innerHTML = years.map((y) => `<option ${y === v.fy ? "selected" : ""}>${y}</option>`).join("");
   $("q").innerHTML = [1, 2, 3, 4].map((q) => `<option value="${q}" ${q === v.q ? "selected" : ""}>Q${q}</option>`).join("");
   $("qWrap").classList.toggle("hidden", v.type === "Annual");
-  $("self").innerHTML = `<option value="">None</option>` + state.data.companies.map((c) =>
-    `<option value="${esc(c.ticker)}" ${c.ticker === state.self ? "selected" : ""}>${esc(c.name)} (${esc(c.ticker)})</option>`).join("");
-  $("self").disabled = !state.isEditor;
-  $("self").title = state.isEditor ? "" : "Only editors can change this";
+  document.querySelectorAll("#listing button").forEach((b) => b.classList.toggle("on", b.dataset.l === state.listing));
 }
 
 function render() {
@@ -327,10 +357,12 @@ function render() {
   try { localStorage.setItem("dashView", JSON.stringify(v)); } catch {}
   $("periodLabel").textContent = v.type === "Annual" ? `FY ${v.fy}` : `${v.type} — Q${v.q} ${v.fy}`;
   const res = compute(state.data, v);
-  const st = stats(res.rows, state.self);
-  const rk = state.self ? ranks(res.rows, state.self) : null;
+  const listed = (r) => r.ticker === state.self || state.listing === "all" || (state.listing === "london") === LONDON.has(r.ticker);
+  const shown = res.rows.filter(listed);
+  const st = stats(shown, state.self);
+  const rk = state.self && shown.some((r) => r.ticker === state.self) ? ranks(shown, state.self) : null;
 
-  let rows = [...res.rows];
+  let rows = [...shown];
   if (state.sort) {
     const { key, dir } = state.sort;
     const val = (r) => key === "name" ? r.name : r[key];
@@ -342,10 +374,14 @@ function render() {
   }
   if (state.self) rows.sort((a, b) => (b.ticker === state.self) - (a.ticker === state.self));
 
-  const groups = []; METRICS.forEach((m) => { const g = groups[groups.length - 1]; if (g && g.name === m.group) g.n++; else groups.push({ name: m.group, n: 1 }); });
+  const viewLabel = v.type === "Annual" ? `Annual · FY ${v.fy}`
+    : v.type === "Quarterly" ? `Quarterly · Q${v.q} ${v.fy}`
+    : v.type === "YTD" ? `Year to date · ${v.q === 1 ? "3" : v.q === 2 ? "6" : v.q === 3 ? "9" : "12"} months to Q${v.q} ${v.fy}`
+    : `Trailing twelve months (TTM) · 4 quarters to Q${v.q} ${v.fy}`;
+  const listLabel = state.listing === "us" ? " · US-listed" : state.listing === "london" ? " · London-listed" : "";
   const arrow = (k) => state.sort?.key === k ? (state.sort.dir > 0 ? " ▲" : " ▼") : "";
   $("head").innerHTML =
-    `<tr><th class="grp" colspan="3"></th>${groups.map((g) => `<th class="grp" colspan="${g.n}">${g.name}</th>`).join("")}</tr>
+    `<tr><th class="grp" colspan="3"></th><th class="grp" colspan="${METRICS.length}">${esc(viewLabel + listLabel)}</th></tr>
      <tr><th data-k="name">Company${arrow("name")}</th><th data-k="basis">Basis${arrow("basis")}</th><th data-k="qWithData">Coverage${arrow("qWithData")}</th>
      ${METRICS.map((m) => `<th data-k="${m.key}">${m.label}${arrow(m.key)}</th>`).join("")}</tr>`;
 
@@ -365,10 +401,10 @@ function render() {
   }).join("");
 
   const statRow = (label, obj) => `<tr><td>${label}</td><td></td><td></td>${METRICS.map((m) => `<td>${fmt(obj[m.key], m.fmt)}</td>`).join("")}</tr>`;
-  const pre = state.self ? "Peer" : "All-company";
+  const pre = state.self && shown.some((r) => r.ticker === state.self) ? "Peer" : "All-company";
   $("foot").innerHTML = statRow(`${pre} average`, st.mean) + statRow(`${pre === "Peer" ? "Peer median" : "Median"}`, st.median)
     + statRow("US GAAP average", st.gaap) + statRow("IFRS 17 average", st.ifrs)
-    + (rk ? `<tr><td>My company rank</td><td></td><td></td>${METRICS.map((m) => `<td>${rk[m.key] ? `${rk[m.key].rank} of ${rk[m.key].of}` : "–"}</td>`).join("")}</tr>` : "");
+    + (rk ? `<tr><td>${esc((shown.find((r) => r.ticker === state.self) || {}).name || "Ascot")} rank</td><td></td><td></td>${METRICS.map((m) => `<td>${rk[m.key] ? `${rk[m.key].rank} of ${rk[m.key].of}` : "–"}</td>`).join("")}</tr>` : "");
 }
 
 $("viewType").addEventListener("click", (e) => { const t = e.target.dataset.t; if (!t) return; state.view.type = t; renderControls(); render(); });
@@ -381,12 +417,7 @@ $("head").addEventListener("click", (e) => {
   state.sort = state.sort?.key === k ? { key: k, dir: -state.sort.dir } : { key: k, dir: first };
   render();
 });
-$("self").addEventListener("change", async (e) => {
-  const value = e.target.value;
-  const { error } = await sb.from("dash_settings").upsert({ key: "self_ticker", value, updated_at: new Date().toISOString() });
-  if (error) { alertLine("Could not save: " + error.message); return; }
-  state.self = value; render();
-});
+$("listing").addEventListener("click", (e) => { const l = e.target.dataset.l; if (!l) return; state.listing = l; renderControls(); render(); });
 function alertLine(t) { $("dataInfo").textContent = t; }
 
 // ---------- Charts ----------
@@ -482,6 +513,27 @@ $("rCohort").addEventListener("change", (e) => { state.rst.cohort = e.target.val
 $("rAsOf").addEventListener("change", (e) => { state.rst.asOf = +e.target.value; renderReservingTab(); });
 window.addEventListener("resize", () => { clearTimeout(window.__rt); window.__rt = setTimeout(() => { if (state.tab === "reserving") renderReservingTab(); }, 250); });
 
+// ---------- Capital ----------
+try { const c = JSON.parse(localStorage.getItem("capOpts") || "null"); if (c) Object.assign(state.cst, c); } catch {}
+function renderCapitalTab(scrollToTrend) {
+  if (!state.cap) return;
+  const st = state.cst, cap = buildCapital(state.cap);
+  const plab = (p) => `${p - Math.floor((p - 1) / 4) * 4}Q${String(Math.floor((p - 1) / 4)).slice(2)}`;
+  if (!cap.periods.includes(st.asOf)) st.asOf = cap.periods[cap.periods.length - 1];
+  document.querySelectorAll("#cView button").forEach((b) => b.classList.toggle("on", b.dataset.v === st.view));
+  $("cAsOf").innerHTML = [...cap.periods].reverse().map((p) => `<option value="${p}" ${p === st.asOf ? "selected" : ""}>${plab(p)}</option>`).join("");
+  $("cCohort").innerHTML = `<option value="all">All peers</option>` + COHORTS.map((c) => `<option value="${c.key}" ${c.key === st.cohort ? "selected" : ""}>${esc(c.label)}</option>`).join("");
+  const y = window.scrollY;
+  renderCapital($("capArea"), cap, st, (toTrend) => { renderCapitalTab(toTrend); });
+  window.scrollTo(0, y);
+  if (scrollToTrend) setTimeout(() => $("capTrend")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  try { localStorage.setItem("capOpts", JSON.stringify({ view: st.view, cohort: st.cohort })); } catch {}
+}
+$("cView").addEventListener("click", (e) => { const v = e.target.dataset.v; if (!v) return; state.cst.view = v; renderCapitalTab(); });
+$("cAsOf").addEventListener("change", (e) => { state.cst.asOf = +e.target.value; renderCapitalTab(); });
+$("cCohort").addEventListener("change", (e) => { state.cst.cohort = e.target.value; renderCapitalTab(); });
+window.addEventListener("resize", () => { clearTimeout(window.__ct); window.__ct = setTimeout(() => { if (state.tab === "capital") renderCapitalTab(); }, 250); });
+
 // ---------- Upload ----------
 let XLSX = null;
 $("file").addEventListener("change", async (e) => {
@@ -491,6 +543,16 @@ $("file").addEventListener("change", async (e) => {
     $("preview").innerHTML = `<p class="sub">Reading ${esc(f.name)}…</p>`;
     XLSX = XLSX || await import("https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs");
     const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
+    if (isCapitalWorkbook(wb)) {
+      const parsed = parseCapitalWorkbook(XLSX, wb, f.name);
+      state.parsed = parsed;
+      const qs = [...new Set(parsed.rows.map((r) => r.pidx))].sort((a, b) => a - b);
+      const lab = (p) => `Q${p - Math.floor((p - 1) / 4) * 4} ${Math.floor((p - 1) / 4)}`;
+      $("preview").innerHTML = `<p><span class="ok">Read OK: capital workbook.</span> ${new Set(parsed.rows.map((r) => r.ticker)).size} companies, ${parsed.rows.length} filled company-quarters, ${lab(qs[0])} to ${lab(qs[qs.length - 1])}. This updates the Capital tab only.</p>
+        ${parsed.warnings.length ? `<p class="warn">${parsed.warnings.length} warning(s):</p><ul>${parsed.warnings.slice(0, 30).map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}`;
+      $("publish").classList.remove("hidden");
+      return;
+    }
     if (isReserveWorkbook(wb)) {
       const parsed = parseReserveWorkbook(XLSX, wb, f.name);
       state.parsed = parsed;
@@ -520,7 +582,7 @@ $("publish").addEventListener("click", async () => {
   $("publish").disabled = false;
   if (error) { $("upMsg").textContent = "Upload failed: " + error.message; return; }
   $("publish").classList.add("hidden"); $("file").value = "";
-  $("preview").innerHTML = `<p class="ok">Published. ${state.parsed.kind === "reserves" ? "Reserving Detail now shows" : "Summary Results and Charts now show"} this file.</p>`;
+  $("preview").innerHTML = `<p class="ok">Published. ${state.parsed.kind === "reserves" ? "Reserving Detail now shows" : state.parsed.kind === "capital" ? "The Capital tab now shows" : "Summary Results and Charts now show"} this file.</p>`;
   await loadData(); await loadHistory();
 });
 
@@ -529,7 +591,8 @@ $("tabs").addEventListener("click", (e) => {
   const t = e.target.dataset.tab; if (!t) return;
   state.tab = t;
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
-  ["dash", "charts", "reserving", "upload"].forEach((id) => $(id).classList.toggle("hidden", t !== id));
+  ["dash", "charts", "reserving", "capital", "upload"].forEach((id) => $(id).classList.toggle("hidden", t !== id));
+  if (t === "capital") renderCapitalTab();
   if (t === "upload") loadHistory();
   if (t === "reserving") renderReservingTab();
   if (t === "charts") renderChartsTab();
