@@ -2,7 +2,8 @@
 // reproduces the workbook's Calc tab (quarter, annualized) plus a trailing-twelve-month view.
 
 const HEAD = {"Ticker": "ticker", "Company": "company", "Fiscal year": "fy", "Quarter": "q", "Period index": "pidx", "Basis": "basis", "Quarters covered": "qc", "Period reported as": "asof", "Total shareholders' equity": "te", "Preferred equity": "pref", "Common shareholders' equity": "ce", "AOCI attributable to common": "aoci", "Goodwill and intangible assets": "gwi", "Total debt": "debt", "Total investments": "inv", "Cash and cash equivalents": "cash", "Funds held (asset)": "fh", "Net loss reserves": "nlr", "Net premiums written": "npw", "Net premiums earned": "npe", "Underwriting income": "uwi", "Underwriting income source": "uwsrc", "Combined ratio (reported)": "cr", "Net investment income": "nii", "Other investment-related income": "oii", "Insurance finance expense (IFRS 17)": "ife", "Fee and other income": "fee", "Interest expense": "intx", "Corporate and other expenses": "corp", "Foreign exchange gains (losses)": "fx", "Operating income adjustments (pre-tax)": "opadj", "Noncontrolling interests' share of operating income": "nci", "Income tax expense (total)": "tax", "Operating income (reported, after tax, to common)": "opinc", "Net income to common": "ni", "Preferred dividends": "prefdiv", "Reported ROE": "roe_rep", "Reported operating ROE": "oroe_rep", "Reported ROE definition": "roe_def", "Tracker NPE": "t_npe", "Tracker combined ratio": "t_cr", "Tracker book value (common equity)": "t_bv", "Tracker net income to common": "t_ni", "Tracker operating income": "t_oi", "Source document and page": "source", "Notes": "notes", "Noncontrolling interests (equity)": "ncieq", "Noncontrolling interests' share of investment result": "nci_inv"};
-const OPTIONAL = new Set(["ncieq", "nci_inv"]);
+Object.assign(HEAD, { "Common shares outstanding (m)": "shares", "Book value per share (reported)": "bvps_rep", "Tangible book value per share (reported)": "tbvps_rep", "Common dividends declared": "cdiv", "Dividends declared per common share": "dps", "Share repurchases": "buyb", "Other changes in common equity (reported)": "oeq_rep", "Reported BVPS growth plus dividends": "g_rep", "Reported growth definition": "g_def" });
+const OPTIONAL = new Set(["ncieq", "nci_inv", "shares", "bvps_rep", "tbvps_rep", "cdiv", "dps", "buyb", "oeq_rep", "g_rep", "g_def"]);
 const TEXT = new Set(["ticker", "company", "basis", "asof", "uwsrc", "roe_def", "source", "notes"]);
 const isNum = (v) => typeof v === "number" && !isNaN(v);
 const N = (v) => (isNum(v) ? v : 0);
@@ -118,6 +119,75 @@ export function buildCapital(data) {
       std_oroe_xa: div(opinc, avg_ce_xa), std_roe: div(ni, avg_ce), br_oroe: null, tce: isNum(last.gwi) ? last.ce - last.gwi : null };
   }
 
+  // ---------- book value build: quarter (discrete, not annualized), identical to Calc ----------
+  const bvCache = {};
+  function bvq(t, p) {
+    const key = `${t}|${p}`; if (key in bvCache) return bvCache[key];
+    const r = by[key]; if (!r || !(isNum(r.ce) && isNum(r.qc))) return (bvCache[key] = null);
+    const ce_open = prior(t, p, "ce"), aoci_open = prior(t, p, "aoci"), gwi_open = prior(t, p, "gwi"), sh_open = prior(t, p, "shares");
+    const dce = isNum(ce_open) ? r.ce - ce_open : null;
+    const daoci = isNum(dce) && isNum(r.aoci) && isNum(aoci_open) ? r.aoci - aoci_open : null;
+    const oth_amt = isNum(dce) && isNum(r.ni) ? dce - r.ni - N(daoci) + N(r.cdiv) + N(r.buyb) : null;
+    const tce = isNum(r.gwi) ? r.ce - r.gwi : null;
+    const tce_open = isNum(ce_open) && isNum(gwi_open) ? ce_open - gwi_open : null;
+    const bvps = isNum(r.shares) && r.shares !== 0 ? r.ce / r.shares : null;
+    const bvps_open = isNum(ce_open) && isNum(sh_open) && sh_open !== 0 ? ce_open / sh_open : null;
+    const tbvps = isNum(tce) && isNum(r.shares) && r.shares !== 0 ? tce / r.shares : null;
+    return (bvCache[key] = bvOut(r, { ce_open, dce, ni: r.ni, opinc: r.opinc, daoci, cdiv: r.cdiv, buyb: r.buyb, oth_amt, tce, tce_open, dgwi: isNum(tce_open) && isNum(r.gwi) ? r.gwi - gwi_open : null,
+      bvps, bvps_open, tbvps, tbvps_open: isNum(tce_open) && isNum(sh_open) && sh_open !== 0 ? tce_open / sh_open : null, dps: r.dps,
+      k_g_rep: r.g_rep, oeq_rep: r.oeq_rep }));
+  }
+  function bvOut(r, a) {
+    const d = (x, y) => (isNum(x) && isNum(y) && y !== 0 ? x / y : null);
+    const o = { r, ...a };
+    o.b_op = isNum(a.dce) && isNum(a.opinc) ? a.opinc / a.ce_open : null;
+    o.b_ni = isNum(a.dce) && isNum(a.ni) ? a.ni / a.ce_open : null;
+    o.b_nonop = isNum(o.b_ni) && isNum(o.b_op) ? o.b_ni - o.b_op : null;
+    o.b_oci = isNum(a.daoci) ? a.daoci / a.ce_open : null;
+    o.b_div = isNum(a.dce) && isNum(a.cdiv) ? -a.cdiv / a.ce_open : null;
+    o.b_buy = isNum(a.dce) && isNum(a.buyb) ? -a.buyb / a.ce_open : null;
+    o.b_oth = isNum(a.oth_amt) ? a.oth_amt / a.ce_open : null;
+    o.b_ce = isNum(a.dce) ? a.dce / a.ce_open : null;
+    o.b_gw = isNum(a.dgwi) ? -a.dgwi / a.tce_open : null;
+    o.b_tce = isNum(a.tce) && isNum(a.tce_open) ? a.tce / a.tce_open - 1 : null;
+    // tangible view: same amounts over opening tangible equity
+    const T = (amt) => (isNum(amt) && isNum(a.tce_open) && isNum(a.dce) ? amt / a.tce_open : null);
+    o.t_op = T(a.opinc); o.t_ni = T(a.ni); o.t_nonop = isNum(o.t_ni) && isNum(o.t_op) ? o.t_ni - o.t_op : null; o.t_oci = T(a.daoci);
+    o.t_div = isNum(a.cdiv) ? T(-a.cdiv) : null; o.t_buy = isNum(a.buyb) ? T(-a.buyb) : null; o.t_oth = T(a.oth_amt);
+    o.g_bvps = d(a.bvps, a.bvps_open) !== null ? a.bvps / a.bvps_open - 1 : null;
+    o.g_bvps_div = isNum(a.bvps) && isNum(a.bvps_open) && isNum(a.dps) && a.bvps_open !== 0 ? (a.bvps - a.bvps_open + a.dps) / a.bvps_open : null;
+    o.g_tbvps = isNum(a.tbvps) && isNum(a.tbvps_open) && a.tbvps_open !== 0 ? a.tbvps / a.tbvps_open - 1 : null;
+    o.g_tbvps_div = isNum(a.tbvps) && isNum(a.tbvps_open) && isNum(a.dps) && a.tbvps_open !== 0 ? (a.tbvps - a.tbvps_open + a.dps) / a.tbvps_open : null;
+    o.k_bvps = isNum(a.bvps) && isNum(r.bvps_rep) && r.bvps_rep !== 0 ? a.bvps / r.bvps_rep - 1 : null;
+    o.k_tbvps = isNum(a.tbvps) && isNum(r.tbvps_rep) && r.tbvps_rep !== 0 ? a.tbvps / r.tbvps_rep - 1 : null;
+    o.k_g = isNum(a.k_g_rep) && isNum(o.g_bvps_div) ? (a.k_g_rep - o.g_bvps_div) * 100 : null;
+    o.k_oth = isNum(a.oth_amt) && isNum(a.oeq_rep) ? a.oth_amt - a.oeq_rep : null;
+    o.has = isNum(a.dce);
+    return o;
+  }
+  // ---------- book value build over several periods: TTM (four quarters) or cumulative from an opening period ----------
+  function bvSpan(t, openP, e) {
+    let open = by[`${t}|${openP}`]; if (!open || !isNum(open.ce)) { openP -= 1; open = by[`${t}|${openP}`]; }
+    if (!open || !isNum(open.ce)) return null;
+    const win = []; for (let p = openP + 1; p <= e; p++) { const r = by[`${t}|${p}`]; if (r && isNum(r.qc) && isNum(r.ce)) win.push(r); }
+    if (!win.length || win[win.length - 1].pidx !== e || win.reduce((s, r) => s + r.qc, 0) !== e - openP) return null;
+    const last = win[win.length - 1];
+    const sumReq = (k) => (win.every((r) => isNum(r[k])) ? win.reduce((s, r) => s + r[k], 0) : null);
+    const ni = sumReq("ni"), opinc = sumReq("opinc"), cdiv = sumReq("cdiv"), buyb = sumReq("buyb"), dps = sumReq("dps");
+    const dce = last.ce - open.ce;
+    const daoci = isNum(last.aoci) && isNum(open.aoci) ? last.aoci - open.aoci : null;
+    const oth_amt = isNum(ni) ? dce - ni - N(daoci) + N(cdiv) + N(buyb) : null;
+    const tce = isNum(last.gwi) ? last.ce - last.gwi : null, tce_open = isNum(open.gwi) ? open.ce - open.gwi : null;
+    const sh = (r) => (isNum(r.shares) && r.shares !== 0 ? r.shares : null);
+    const out = bvOut(last, { ce_open: open.ce, dce, ni, opinc, daoci, cdiv, buyb, oth_amt, tce, tce_open, dgwi: isNum(tce) && isNum(tce_open) ? last.gwi - open.gwi : null,
+      bvps: sh(last) ? last.ce / sh(last) : null, bvps_open: sh(open) ? open.ce / sh(open) : null,
+      tbvps: sh(last) && isNum(tce) ? tce / sh(last) : null, tbvps_open: sh(open) && isNum(tce_open) ? tce_open / sh(open) : null, dps, k_g_rep: null, oeq_rep: null });
+    out.openP = openP; return out;
+  }
+  const bvTtm = (t, e) => bvSpan(t, e - 4, e);
+  const firstP = Math.min(...data.rows.filter((r) => isNum(r.ce)).map((r) => r.pidx));
+  const bvCum = (t, e) => bvSpan(t, firstP, e);
+
   // flags, same rules as the workbook (quarter view)
   function flags(m) {
     if (!m || !m.has || !m.r) return [];
@@ -131,7 +201,15 @@ export function buildCapital(data) {
     if (isNum(m.br_oroe) && Math.abs(m.br_oroe) > 0.02) f.push("Operating ROE bridge > 2 pts");
     if (isNum(r.nci_inv) && r.nci_inv > N(r.nci) + 0.05) f.push("NCI investment share > NCI share");
     if (isNum(r.nci_inv) && !isNum(r.ncieq)) f.push("NCI equity missing");
+    const b = bvq(r.ticker, r.pidx);
+    if (b) {
+      if (isNum(b.k_bvps) && Math.abs(b.k_bvps) > 0.01) f.push("Book value per share ≠ reported");
+      if (isNum(b.k_tbvps) && Math.abs(b.k_tbvps) > 0.01) f.push("Tangible book value per share ≠ reported");
+      if (isNum(b.k_g) && Math.abs(b.k_g) > 1) f.push("BVPS growth plus dividends ≠ reported");
+      if (isNum(b.k_oth) && Math.abs(b.k_oth) > Math.max(1, 0.005 * Math.abs(N(b.ce_open)))) f.push("Equity bridge 'other' ≠ equity statement");
+      if (isNum(b.b_oth) && !isNum(r.oeq_rep) && isNum(r.cdiv) && Math.abs(b.b_oth) > 0.02) f.push("Equity bridge 'other' > 2% unexplained");
+    }
     return f;
   }
-  return { tickers, names, periods, quarter, ttm, flags, by };
+  return { tickers, names, periods, quarter, ttm, flags, by, bvq, bvTtm, bvCum, firstP };
 }

@@ -78,7 +78,7 @@
   .viz-legend { display:flex; flex-wrap:wrap; gap:16px; font-size:12px; color:#52514e; margin:8px 0 4px; }
   .viz-legend-item { display:inline-flex; align-items:center; gap:6px; }
   .viz-key { display:inline-block; width:16px; height:2px; border-radius:1px; }
-  .viz-key.rect { height:10px; border-radius:2px; } .viz-key.dot { width:9px; height:9px; border-radius:50%; }
+  .viz-key.rect { height:10px; border-radius:2px; } .viz-key.dot { width:9px; height:9px; border-radius:50%; } .viz-key.ring { width:10px; height:10px; border-radius:50%; background:transparent !important; border:2px solid #0b0b0b; box-sizing:border-box; }
   .viz-note, .viz-empty { font-size:12px; color:#52514e; }
   .viz-table { font-size:12px; margin-top:6px; } .viz-table summary { cursor:pointer; color:var(--navy); }
   .viz-table table { margin-top:8px; width:auto; } .viz-table th { cursor:default; min-width:0; font-size:12px; padding:5px 10px; }
@@ -534,7 +534,7 @@ function renderCapitalTab(scrollToTrend) {
   renderCapital($("capArea"), cap, st, (toTrend) => { renderCapitalTab(toTrend); });
   window.scrollTo(0, y);
   if (scrollToTrend) setTimeout(() => $("capTrend")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-  try { localStorage.setItem("capOpts", JSON.stringify({ view: st.view, cohort: st.cohort })); } catch {}
+  try { localStorage.setItem("capOpts", JSON.stringify({ view: st.view, cohort: st.cohort, bv: st.bv })); } catch {}
 }
 $("cView").addEventListener("click", (e) => { const v = e.target.dataset.v; if (!v) return; state.cst.view = v; renderCapitalTab(); });
 $("cAsOf").addEventListener("change", (e) => { state.cst.asOf = +e.target.value; renderCapitalTab(); });

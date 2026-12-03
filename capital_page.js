@@ -189,6 +189,94 @@ export function renderCapital(container, cap, st, onState) {
     container.append(card);
   }
 
+  // ---------- 3b. book value build ----------
+  {
+    const bv = (st.bv = st.bv || { per: "ttm", basis: "bv" });
+    const tang = bv.basis === "tbv";
+    const card = h("div", "viz-card"); card.id = "bvBuild";
+    const head = h("div", "trend-head"); head.append(h("h3", null, "Book value build"));
+    const tg = (opts, cur, set) => { const d = h("div", "toggle"); opts.forEach(([v, l]) => { const b = h("button", v === cur ? "on" : "", l); b.addEventListener("click", () => { set(v); onState(); }); d.append(b); }); return d; };
+    head.append(tg([["q", "Quarter"], ["ttm", "TTM"], ["cum", `Since ${plabel(cap.firstP)}`]], bv.per, (v) => (bv.per = v)), tg([["bv", "Book value"], ["tbv", "Tangible book value"]], bv.basis, (v) => (bv.basis = v)));
+    card.append(head);
+    const perLab = bv.per === "q" ? `${plabel(asOf)} (quarter, not annualized)` : bv.per === "ttm" ? `TTM to ${plabel(asOf)}` : `${plabel(cap.firstP)} to ${plabel(asOf)}, cumulative`;
+    const getB = (t, p) => (bv.per === "q" ? cap.bvq(t, p) : bv.per === "ttm" ? cap.bvTtm(t, p) : cap.bvCum(t, p));
+    const getBAsOf = (t) => { let m = getB(t, asOf); if ((!m || !m.has) && cap.by[`${t}|${asOf - 1}`]?.qc === 2) { const p = asOf - 1; m = getB(t, p); if (m) m = { ...m, lag: `${p % 4 === 2 ? "H1" : "H2"} ${String(Math.floor((p - 1) / 4)).slice(2)}` }; } return m; };
+    const BC = [
+      { k: "op", label: "Operating income", color: "#2a78d6" },
+      { k: "nonop", label: "Non-operating items", color: "#6250d6" },
+      { k: "oci", label: "Other comprehensive income", color: "#1baf7a" },
+      ...(tang ? [{ k: "gw", label: "Goodwill and intangibles", color: "#e87ba4" }] : []),
+      { k: "div", label: "Dividends", color: "#eb6834" },
+      { k: "buy", label: "Repurchases", color: "#eda100" },
+      { k: "oth", label: "Other (issuance, stock compensation, other)", color: "#898781" },
+    ];
+    const pre = tang ? "t_" : "b_";
+    const comp = (m, k) => { if (k === "gw") return m.b_gw; if (k === "op" && !isNum(m[pre + "op"])) return m[pre + "ni"]; return m[pre + k]; };
+    const total = (m) => (tang ? m.b_tce : m.b_ce);
+    const ps = (m) => (tang ? m.g_tbvps_div : m.g_bvps_div);
+    const brows = tickers.map((t) => ({ t, m: getBAsOf(t) })).filter((r) => r.m && r.m.has && isNum(r.m.cdiv) && isNum(r.m.buyb));
+    const blag = Object.fromEntries(brows.filter((r) => r.m.lag).map((r) => [r.t, r.m.lag]));
+    const bnm = (t) => (cap.names[t] || t) + (blag[t] ? ` (${blag[t]})` : "");
+    card.append(h("p", "viz-sub", `${perLab} · change in ${tang ? "tangible common equity" : "common equity"} as % of opening ${tang ? "tangible equity" : "equity"}. Bars = sources and uses; black dot = ${tang ? "tangible equity" : "equity"} growth; ring = ${tang ? "tangible book value" : "book value"} per share growth plus dividends. Where a company has no operating income measure, the blue segment is net income.`));
+    const list = [...brows].sort((a, b) => (b.t === SELF) - (a.t === SELF) || N0(ps(b.m) ?? total(b.m)) - N0(ps(a.m) ?? total(a.m)));
+    if (list.length) {
+      const W = Math.max(card.clientWidth || 1100, 760) - 40, rowH = 26, left = 230, right = 150, top = 22, H = top + list.length * rowH + 28;
+      let lo = 0, hi = 0;
+      list.forEach(({ m }) => { let p = 0, n = 0; BC.forEach((c) => { const v = comp(m, c.k); if (isNum(v)) { if (v > 0) p += v; else n += v; } }); hi = Math.max(hi, p, N0(total(m)), N0(ps(m))); lo = Math.min(lo, n, N0(total(m)), N0(ps(m))); });
+      const ticks = niceTicks(lo, hi, 6), x = scale(ticks[0], ticks[ticks.length - 1], left, W - right);
+      const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Book value build" });
+      ticks.forEach((t) => { el("line", { x1: x(t), x2: x(t), y1: top - 4, y2: H - 24, stroke: t === 0 ? INK.axis : INK.grid }, svg); text(svg, x(t), H - 8, pct(t, 0), { "text-anchor": "middle", fill: INK.muted, "font-size": 11 }); });
+      text(svg, W - right + 8, top - 8, tang ? "TBV growth · per share" : "Equity growth · per share", { fill: INK.muted, "font-size": 11 });
+      list.forEach(({ t, m }, i) => {
+        const y = top + i * rowH, bh = 16, yb = y + (rowH - bh) / 2, g = el("g", { class: "viz-hit" }, svg);
+        el("rect", { x: 0, y, width: W, height: rowH, fill: t === SELF ? "#fdeaf4" : "transparent" }, g);
+        text(g, left - 10, y + rowH / 2 + 4, bnm(t), { "text-anchor": "end", fill: t === SELF ? INK.primary : INK.secondary, "font-weight": t === SELF ? 700 : 400 });
+        let pos = 0, neg = 0;
+        BC.forEach((c) => { const v = comp(m, c.k); if (!isNum(v) || v === 0) return; const a = v > 0 ? pos : neg, b = a + v; if (v > 0) pos = b; else neg = b;
+          el("rect", { x: Math.min(x(a), x(b)), y: yb, width: Math.max(1, Math.abs(x(b) - x(a)) - 1), height: bh, fill: c.color, rx: 1.5 }, g); });
+        const tot = total(m), pg = ps(m);
+        if (isNum(pg)) el("circle", { cx: x(pg), cy: y + rowH / 2, r: 6, fill: "none", stroke: INK.primary, "stroke-width": 2 }, g);
+        if (isNum(tot)) el("circle", { cx: x(tot), cy: y + rowH / 2, r: 3.5, fill: INK.primary }, g);
+        text(g, W - right + 8, y + rowH / 2 + 4, `${pct(tot)} · ${pct(pg)}`, { "font-size": 11.5, fill: INK.primary, "font-weight": 600, class: "num" });
+        g.addEventListener("pointermove", (e) => showTip(e, [
+          ...BC.map((c) => ({ value: pct(comp(m, c.k)), label: c.k === "op" && !isNum(m[pre + "op"]) ? "Net income (no operating split)" : c.label, color: c.color })),
+          { value: pct(tot), label: tang ? "Tangible equity growth" : "Common equity growth" },
+          { value: pct(tang ? m.g_tbvps : m.g_bvps), label: tang ? "Tangible BVPS growth" : "BVPS growth" },
+          { value: pct(pg), label: "Per-share growth plus dividends" },
+          ...(isNum(m.r.g_rep) && bv.per === "q" && !tang ? [{ value: pct(m.r.g_rep), label: "Reported growth plus dividends" }] : []),
+        ], `${bnm(t)} · ${perLab}`));
+        g.addEventListener("pointerleave", hideTip);
+        g.addEventListener("click", () => { st.company = t; onState(true); });
+      });
+      card.append(svg);
+      legend(card, [...BC.map((c) => ({ label: c.label, color: c.color, kind: "rect" })), { label: tang ? "Tangible equity growth" : "Equity growth", color: INK.primary, kind: "dot" }, { label: "Per-share growth plus dividends", color: INK.primary, kind: "ring" }]);
+    } else card.append(h("p", "viz-note", `No book value figures for ${perLab} yet. They appear once the workbook has dividends, repurchases and shares filled.`));
+
+    // table
+    const cols = [
+      ...BC.map((c) => ({ l: c.label.replace(" (issuance, stock compensation, other)", ""), v: (m) => comp(m, c.k), f: pct })),
+      { l: tang ? "= Tangible equity growth" : "= Equity growth", v: total, f: pct, b: true },
+      { l: tang ? "Tangible BVPS growth" : "BVPS growth", v: (m) => (tang ? m.g_tbvps : m.g_bvps), f: pct },
+      { l: "Per share + dividends", v: ps, f: pct, b: true },
+      ...(bv.per === "q" && !tang ? [{ l: "Reported growth + dividends", v: (m) => m.r.g_rep, f: pct }, { l: "BVPS: calc vs reported", v: (m) => m.k_bvps, f: (v) => (!isNum(v) ? "–" : `${(v * 100).toFixed(1)}%`) }] : []),
+    ];
+    if (brows.length) {
+      const tbl = h("table", "scorecard capital-table"), thr = h("tr"); thr.append(h("th", null, "Company")); cols.forEach((c) => thr.append(h("th", "num", c.l))); thr.append(h("th", null, ""));
+      const th = h("thead"); th.append(thr); tbl.append(th); const tb = h("tbody");
+      list.forEach((r) => { const tr = h("tr", r.t === SELF ? "self" : ""); const name = h("td"); name.append(h("span", null, bnm(r.t)), h("span", "tk", r.t)); tr.append(name);
+        cols.forEach((c) => { const td = h("td", "num", c.f(c.v(r.m))); if (c.b) td.style.fontWeight = 700; tr.append(td); });
+        const fl = bv.per === "q" ? cap.flags(cap.quarter(r.t, r.m.r.pidx)).filter((x) => /book value|BVPS|Equity bridge/i.test(x)) : [];
+        const ftd = h("td", "flag", fl.length ? "⚑" : ""); if (fl.length) ftd.title = fl.join(" · ") + (r.m.r.notes ? "\n\nNotes: " + String(r.m.r.notes).slice(0, 600) : ""); tr.append(ftd);
+        tr.addEventListener("click", () => { st.company = r.t; onState(true); }); tb.append(tr); });
+      const med = h("tr", "cohort-row"); med.append(h("td", null, "Peer median")); cols.forEach((c) => med.append(h("td", "num", c.f(median(list.filter((r) => r.t !== SELF).map((r) => c.v(r.m))))))); med.append(h("td")); tb.append(med);
+      tbl.append(tb); const wrap = h("div", "tablewrap"); wrap.append(tbl); card.append(wrap);
+    }
+    card.append(h("p", "viz-note", "Each row adds across: operating income + non-operating items + other comprehensive income" + (tang ? " + goodwill and intangibles" : "") + " + dividends + repurchases + other = " + (tang ? "tangible" : "common") + " equity growth. 'Other' is the residual (share issuance, stock compensation, acquisitions, noncontrolling-interest transactions); in the quarter view it is checked against each company's statement of changes in equity (⚑ if they differ). Per-share growth plus dividends = (closing − opening book value per share + dividends per share) ÷ opening book value per share; calculated book value per share is checked against the reported figure. Not annualized. Cumulative and TTM views simply add the periods' flows (no compounding of dividends)."));
+    const bmiss = tickers.filter((t) => !brows.some((r) => r.t === t));
+    if (brows.length && bmiss.length) card.append(h("p", "viz-note", `Not available for ${perLab}: ${bmiss.map((t) => cap.names[t] || t).join(", ")}.`));
+    container.append(card);
+  }
+
   // ---------- 4. company trend ----------
   {
     const t = st.company && cap.tickers.includes(st.company) ? st.company : (cap.tickers.includes(SELF) ? SELF : rows[0]?.t);
