@@ -19,7 +19,7 @@ const median = (a) => { const s = a.filter(isNum).sort((x, y) => x - y); if (!s.
 const plabel = (p) => `${p - Math.floor((p - 1) / 4) * 4}Q${String(Math.floor((p - 1) / 4)).slice(2)}`;
 const COMPANY_NOTES = {
   CNA: "Includes the Life & Group (long-term care) run-off block: investment leverage is overstated and its losses sit in other operating.",
-  HG: "Investment income includes the consolidated Two Sigma Hamilton Fund; outside investors' share comes back out in other operating.",
+  HG: "Investment result includes the consolidated Two Sigma Hamilton Fund, which is marked to market, so quarterly yields swing (TTM is steadier). Where the workbook nets out outside investors, yield and leverage are on Hamilton's own share.",
   MKL: "No after-tax operating measure is published, so operating ROE is blank; pre-tax decomposition shown.",
   BEZ: "No after-tax operating measure published; pre-tax decomposition shown.", LRE: "No after-tax operating measure published; pre-tax decomposition shown.", CRE: "No after-tax operating measure published; pre-tax decomposition shown.",
 };
@@ -168,7 +168,7 @@ export function renderCapital(container, cap, st, onState) {
     const med = h("tr", "cohort-row"); med.append(h("td", null, "Peer median"));
     addCells(med, (k) => median(peers.map((r) => val(r, k)))); med.append(h("td")); tb.append(med);
     tbl.append(tb); const wrap = h("div", "tablewrap"); wrap.append(tbl); card.append(wrap);
-    card.append(h("p", "viz-note", "Each row adds across: underwriting pts + investment pts + other operating pts = pre-tax ROE; pre-tax ROE + tax pts = operating ROE. Medians are taken column by column, so the median row does not add across. All on average common equity (incl. AOCI), annualized. Underwriting leverage = net premiums earned ÷ equity; investment leverage = invested assets (investments + cash + funds held) ÷ equity. Other operating = fees, foreign exchange, interest expense, corporate costs, operating adjustments, noncontrolling interests and preferred dividends. IFRS 17 companies' investment result is net of insurance finance expense."));
+    card.append(h("p", "viz-note", "Each row adds across: underwriting pts + investment pts + other operating pts = pre-tax ROE; pre-tax ROE + tax pts = operating ROE. Medians are taken column by column, so the median row does not add across. All on average common equity (incl. AOCI), annualized. Underwriting leverage = net premiums earned ÷ equity; investment leverage = invested assets (investments + cash + funds held) ÷ equity. Other operating = fees, foreign exchange, interest expense, corporate costs, operating adjustments, noncontrolling interests and preferred dividends. IFRS 17 companies' investment result is net of insurance finance expense. Where a company consolidates a fund or joint venture with outside investors and the workbook gives their share, investment is shown on the company's own share (outside investors' income and capital removed)."));
 
     // Other indicators, collapsed
     const det = h("details", "ctx"); det.open = !!st.ctxOpen; det.addEventListener("toggle", () => { st.ctxOpen = det.open; }); det.append(h("summary", null, "Other capital indicators (not part of the ROE build)"));
