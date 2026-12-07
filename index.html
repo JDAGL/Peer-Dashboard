@@ -171,7 +171,8 @@
     <button data-tab="dash" class="on">Summary Results</button>
     <button data-tab="charts">Charts</button>
     <button data-tab="reserving">Reserving Detail</button>
-    <button data-tab="capital">Capital</button>
+    <button data-tab="capstr">Capital</button>
+    <button data-tab="capital">Returns</button>
     <button data-tab="upload" id="uploadTab" class="hidden">Upload data</button>
   </nav>
 
@@ -240,13 +241,29 @@
     </div>
   </section>
 
+  <section id="capstr" class="hidden">
+    <p class="sub" id="csInfo"></p>
+    <div id="csEmpty" class="empty hidden">No capital data yet. Use <b>Upload data</b> to load the PC_Peer_Capital_ROE workbook.</div>
+    <div id="csBody" class="hidden">
+      <div class="controls">
+        <div class="toggle" id="sVT"></div>
+        <label>Fiscal year <select id="sFy"></select></label>
+        <label id="sQWrap">Quarter <select id="sQ"></select></label>
+        <label>Cohort <select id="sCohort"></select></label>
+        <span class="muted">Balances are at the selected period-end; the view type (Quarterly / YTD / TTM / Annual) sets the book value build.</span>
+      </div>
+      <div id="csArea"></div>
+    </div>
+  </section>
+
   <section id="capital" class="hidden">
     <p class="sub" id="capInfo"></p>
     <div id="capEmpty" class="empty hidden">No capital data yet. Use <b>Upload data</b> to load the PC_Peer_Capital_ROE workbook.</div>
     <div id="capBody" class="hidden">
       <div class="controls">
-        <div class="toggle" id="cView"><button data-v="q">Quarter (annualized)</button><button data-v="ttm">TTM</button></div>
-        <label>As of <select id="cAsOf"></select></label>
+        <div class="toggle" id="kVT"></div>
+        <label>Fiscal year <select id="kFy"></select></label>
+        <label id="kQWrap">Quarter <select id="kQ"></select></label>
         <label>Cohort <select id="cCohort"></select></label>
       </div>
       <div id="capArea"></div>
@@ -257,7 +274,7 @@
     <div class="card">
       <h2>1. Choose the workbook</h2>
       <input type="file" id="file" accept=".xlsx,.xlsm">
-      <p class="sub" style="margin-top:10px">Choose either workbook: the <b>P&amp;C Peer Financials Tracker</b> (Summary Results and Charts) or the <b>P&amp;C Peer Reserve Development Components</b> workbook (Reserving Detail) or the <b>PC_Peer_Capital_ROE</b> workbook (Capital). The site recognises which one it is. The file is read in your browser and only its figures are saved.</p>
+      <p class="sub" style="margin-top:10px">Choose either workbook: the <b>P&amp;C Peer Financials Tracker</b> (Summary Results and Charts) or the <b>P&amp;C Peer Reserve Development Components</b> workbook (Reserving Detail) or the <b>PC_Peer_Capital_ROE</b> workbook (Capital and Returns). The site recognises which one it is. The file is read in your browser and only its figures are saved.</p>
       <div id="preview"></div>
       <button class="primary hidden" id="publish">Publish to dashboard</button>
       <p id="upMsg" class="msg"></p>
@@ -277,6 +294,7 @@ import { renderReserves, buildModel, qLabel, MEASURES as R_MEASURES } from "./re
 import { renderSummary, COHORTS } from "./reserves_summary.js";
 import { parseCapitalWorkbook, isCapitalWorkbook, buildCapital } from "./capital.js";
 import { renderCapital } from "./capital_page.js";
+import { renderCapitalStructure } from "./capital_structure.js";
 import { renderCharts, SERIES_COLORS } from "./charts.js";
 
 const $ = (id) => document.getElementById(id);
@@ -292,6 +310,7 @@ const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_PUBLISHABLE_KEY);
 const state = { data: null, meta: null, isEditor: false, self: "", view: { type: "Quarterly", fy: null, q: null }, listing: "all", sort: null, parsed: null, tab: "dash",
   charts: { metric: "cr", metricX: "gpwGrowth", picks: null, slots: {}, shape: "bars", hidden: [] },
   cap: null, capMeta: null, cst: { view: "q", asOf: null, cohort: "all", company: null, sort: null },
+  sst: { asOf: null, cohort: "all", company: null, sort: null },
   res: null, resMeta: null, rst: { measure: "pct", sort: "name", pick: null, cohort: "all", asOf: null } };
 try { const c = JSON.parse(localStorage.getItem("chartOpts") || "null"); if (c) Object.assign(state.charts, c); } catch {}
 try { const v = JSON.parse(localStorage.getItem("dashView") || "null"); if (v) state.view = v; } catch {}
@@ -314,7 +333,7 @@ function detectSelf(data) {
 
 // ---------- Data loading ----------
 async function loadData() {
-  // Newest upload of each kind: the tracker (no kind / "tracker") and the reserve workbook ("reserves").
+  // Newest upload of each kind: the tracker (no kind / "tracker"), the reserve workbook ("reserves") and the capital workbook ("capital").
   const { data: list, error } = await sb.from("dash_uploads").select("id, uploaded_at, uploaded_by_email, file_name, kind:data->>kind").order("id", { ascending: false }).limit(200);
   if (error) { $("dataInfo").textContent = "Could not load data: " + error.message + " (has setup.sql been run?)"; return; }
   const trRow = list.find((r) => !r.kind || r.kind === "tracker"), rsRow = list.find((r) => r.kind === "reserves"), cpRow = list.find((r) => r.kind === "capital");
@@ -325,12 +344,14 @@ async function loadData() {
   catch (e) { state.res = null; $("resInfo").textContent = "Could not load reserve data: " + e.message; }
   if (state.res) $("resInfo").textContent = info(rsRow);
   $("resEmpty").classList.toggle("hidden", !!state.res); $("resBody").classList.toggle("hidden", !state.res);
-  // capital
+  // capital (feeds both the Capital and Returns tabs)
   try { state.cap = cpRow ? await fetchData(cpRow.id) : null; state.capMeta = cpRow || null; }
-  catch (e) { state.cap = null; $("capInfo").textContent = "Could not load capital data: " + e.message; }
-  if (state.cap) $("capInfo").textContent = info(cpRow);
+  catch (e) { state.cap = null; $("capInfo").textContent = $("csInfo").textContent = "Could not load capital data: " + e.message; }
+  if (state.cap) $("capInfo").textContent = $("csInfo").textContent = info(cpRow);
   $("capEmpty").classList.toggle("hidden", !!state.cap); $("capBody").classList.toggle("hidden", !state.cap);
+  $("csEmpty").classList.toggle("hidden", !!state.cap); $("csBody").classList.toggle("hidden", !state.cap);
   if (state.tab === "capital") renderCapitalTab();
+  if (state.tab === "capstr") renderCapStrTab();
   // tracker
   if (!trRow) { state.data = null; $("noData").classList.remove("hidden"); $("dashBody").classList.add("hidden"); $("dataInfo").textContent = ""; if (state.tab === "reserving") renderReservingTab(); return; }
   try { state.data = await fetchData(trRow.id); } catch (e) { $("dataInfo").textContent = "Could not load data: " + e.message; return; }
@@ -520,26 +541,54 @@ $("rCohort").addEventListener("change", (e) => { state.rst.cohort = e.target.val
 $("rAsOf").addEventListener("change", (e) => { state.rst.asOf = +e.target.value; renderReservingTab(); });
 window.addEventListener("resize", () => { clearTimeout(window.__rt); window.__rt = setTimeout(() => { if (state.tab === "reserving") renderReservingTab(); }, 250); });
 
-// ---------- Capital ----------
-try { const c = JSON.parse(localStorage.getItem("capOpts") || "null"); if (c) Object.assign(state.cst, c); } catch {}
+// ---------- Capital and Returns (same capital workbook, same shared period control) ----------
+try { const c = JSON.parse(localStorage.getItem("capOpts") || "null"); if (c) Object.assign(state.cst, { cohort: c.cohort ?? state.cst.cohort }); } catch {}
+try { const c = JSON.parse(localStorage.getItem("capStrOpts") || "null"); if (c) Object.assign(state.sst, c); } catch {}
+// ids: view-type toggle, fiscal year, quarter, quarter wrapper, cohort select, area, trend card id
+function capControls(ids, st) {
+  const cap = buildCapital(state.cap);
+  // same period control as Summary Results and Charts (shared selection), limited to the capital workbook's periods
+  const v = state.view, last = cap.periods[cap.periods.length - 1], firstQ = cap.periods[0];
+  const years = [...new Set(cap.periods.map((p) => Math.floor((p - 1) / 4)))];
+  const type = VIEW_TYPES.includes(v.type) ? v.type : "Quarterly";
+  const fy = years.includes(v.fy) ? v.fy : Math.floor((last - 1) / 4);
+  let asOf = type === "Annual" ? fy * 4 + 4 : fy * 4 + (v.q || 4);
+  asOf = Math.max(firstQ, Math.min(asOf, last));
+  st.asOf = asOf; st.per = { Quarterly: "q", YTD: "ytd", TTM: "ttm", Annual: "fy" }[type];
+  $(ids.vt).innerHTML = VIEW_TYPES.map((t) => `<button data-t="${t}" class="${t === type ? "on" : ""}">${t}</button>`).join("");
+  $(ids.fy).innerHTML = years.map((y) => `<option ${y === fy ? "selected" : ""}>${y}</option>`).join("");
+  const eq = asOf - Math.floor((asOf - 1) / 4) * 4;
+  $(ids.q).innerHTML = [1, 2, 3, 4].map((q) => `<option value="${q}" ${q === eq ? "selected" : ""}>Q${q}</option>`).join("");
+  $(ids.qw).classList.toggle("hidden", type === "Annual");
+  $(ids.coh).innerHTML = `<option value="all">All peers</option>` + COHORTS.map((c) => `<option value="${c.key}" ${c.key === st.cohort ? "selected" : ""}>${esc(c.label)}</option>`).join("");
+  return cap;
+}
+const RET = { vt: "kVT", fy: "kFy", q: "kQ", qw: "kQWrap", coh: "cCohort" }, CST = { vt: "sVT", fy: "sFy", q: "sQ", qw: "sQWrap", coh: "sCohort" };
 function renderCapitalTab(scrollToTrend) {
   if (!state.cap) return;
-  const st = state.cst, cap = buildCapital(state.cap);
-  const plab = (p) => `${p - Math.floor((p - 1) / 4) * 4}Q${String(Math.floor((p - 1) / 4)).slice(2)}`;
-  if (!cap.periods.includes(st.asOf)) st.asOf = cap.periods[cap.periods.length - 1];
-  document.querySelectorAll("#cView button").forEach((b) => b.classList.toggle("on", b.dataset.v === st.view));
-  $("cAsOf").innerHTML = [...cap.periods].reverse().map((p) => `<option value="${p}" ${p === st.asOf ? "selected" : ""}>${plab(p)}</option>`).join("");
-  $("cCohort").innerHTML = `<option value="all">All peers</option>` + COHORTS.map((c) => `<option value="${c.key}" ${c.key === st.cohort ? "selected" : ""}>${esc(c.label)}</option>`).join("");
-  const y = window.scrollY;
+  const st = state.cst, cap = capControls(RET, st), y = window.scrollY;
   renderCapital($("capArea"), cap, st, (toTrend) => { renderCapitalTab(toTrend); });
   window.scrollTo(0, y);
   if (scrollToTrend) setTimeout(() => $("capTrend")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-  try { localStorage.setItem("capOpts", JSON.stringify({ view: st.view, cohort: st.cohort, bv: st.bv })); } catch {}
+  try { localStorage.setItem("capOpts", JSON.stringify({ cohort: st.cohort })); } catch {}
 }
-$("cView").addEventListener("click", (e) => { const v = e.target.dataset.v; if (!v) return; state.cst.view = v; renderCapitalTab(); });
-$("cAsOf").addEventListener("change", (e) => { state.cst.asOf = +e.target.value; renderCapitalTab(); });
-$("cCohort").addEventListener("change", (e) => { state.cst.cohort = e.target.value; renderCapitalTab(); });
-window.addEventListener("resize", () => { clearTimeout(window.__ct); window.__ct = setTimeout(() => { if (state.tab === "capital") renderCapitalTab(); }, 250); });
+function renderCapStrTab(scrollToTrend) {
+  if (!state.cap) return;
+  const st = state.sst, cap = capControls(CST, st), y = window.scrollY;
+  renderCapitalStructure($("csArea"), cap, st, (toTrend) => { renderCapStrTab(toTrend); });
+  window.scrollTo(0, y);
+  if (scrollToTrend) setTimeout(() => $("csTrend")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  try { localStorage.setItem("capStrOpts", JSON.stringify({ cohort: st.cohort, bv: st.bv })); } catch {}
+}
+const capSetView = (st, rerender, patch) => { const fy = Math.floor((st.asOf - 1) / 4), q = st.asOf - fy * 4;
+  state.view = { type: state.view.type, fy, q, ...patch }; try { localStorage.setItem("dashView", JSON.stringify(state.view)); } catch {} rerender(); };
+for (const [ids, st, rerender] of [[RET, state.cst, () => renderCapitalTab()], [CST, state.sst, () => renderCapStrTab()]]) {
+  $(ids.vt).addEventListener("click", (e) => { const t = e.target.dataset.t; if (!t) return; capSetView(st, rerender, { type: t }); });
+  $(ids.fy).addEventListener("change", (e) => capSetView(st, rerender, { fy: +e.target.value }));
+  $(ids.q).addEventListener("change", (e) => capSetView(st, rerender, { q: +e.target.value }));
+  $(ids.coh).addEventListener("change", (e) => { st.cohort = e.target.value; rerender(); });
+}
+window.addEventListener("resize", () => { clearTimeout(window.__ct); window.__ct = setTimeout(() => { if (state.tab === "capital") renderCapitalTab(); if (state.tab === "capstr") renderCapStrTab(); }, 250); });
 
 // ---------- Upload ----------
 let XLSX = null;
@@ -555,7 +604,7 @@ $("file").addEventListener("change", async (e) => {
       state.parsed = parsed;
       const qs = [...new Set(parsed.rows.map((r) => r.pidx))].sort((a, b) => a - b);
       const lab = (p) => `Q${p - Math.floor((p - 1) / 4) * 4} ${Math.floor((p - 1) / 4)}`;
-      $("preview").innerHTML = `<p><span class="ok">Read OK: capital workbook.</span> ${new Set(parsed.rows.map((r) => r.ticker)).size} companies, ${parsed.rows.length} filled company-quarters, ${lab(qs[0])} to ${lab(qs[qs.length - 1])}. This updates the Capital tab only.</p>
+      $("preview").innerHTML = `<p><span class="ok">Read OK: capital workbook.</span> ${new Set(parsed.rows.map((r) => r.ticker)).size} companies, ${parsed.rows.length} filled company-quarters, ${lab(qs[0])} to ${lab(qs[qs.length - 1])}. This updates the Capital and Returns tabs only.</p>
         ${parsed.warnings.length ? `<p class="warn">${parsed.warnings.length} warning(s):</p><ul>${parsed.warnings.slice(0, 30).map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}`;
       $("publish").classList.remove("hidden");
       return;
@@ -589,7 +638,7 @@ $("publish").addEventListener("click", async () => {
   $("publish").disabled = false;
   if (error) { $("upMsg").textContent = "Upload failed: " + error.message; return; }
   $("publish").classList.add("hidden"); $("file").value = "";
-  $("preview").innerHTML = `<p class="ok">Published. ${state.parsed.kind === "reserves" ? "Reserving Detail now shows" : state.parsed.kind === "capital" ? "The Capital tab now shows" : "Summary Results and Charts now show"} this file.</p>`;
+  $("preview").innerHTML = `<p class="ok">Published. ${state.parsed.kind === "reserves" ? "Reserving Detail now shows" : state.parsed.kind === "capital" ? "The Capital and Returns tabs now show" : "Summary Results and Charts now show"} this file.</p>`;
   await loadData(); await loadHistory();
 });
 
@@ -598,12 +647,13 @@ $("tabs").addEventListener("click", (e) => {
   const t = e.target.dataset.tab; if (!t) return;
   state.tab = t;
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
-  ["dash", "charts", "reserving", "capital", "upload"].forEach((id) => $(id).classList.toggle("hidden", t !== id));
+  ["dash", "charts", "reserving", "capstr", "capital", "upload"].forEach((id) => $(id).classList.toggle("hidden", t !== id));
+  if (t === "dash" && state.data) { renderControls(); render(); }
+  if (t === "charts" && state.data) renderChartsTab();
   if (t === "capital") renderCapitalTab();
+  if (t === "capstr") renderCapStrTab();
   if (t === "upload") loadHistory();
   if (t === "reserving") renderReservingTab();
-  if (t === "charts") renderChartsTab();
-  if (t === "dash" && state.data) { renderControls(); render(); }
 });
 
 let started = false;
