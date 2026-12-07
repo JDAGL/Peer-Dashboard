@@ -68,7 +68,10 @@ export function parseWorkbook(XLSX, wb, fileName = "") {
     const cols = [];
     rows[hdrIdx].forEach((h, c) => { if (/^Q[1-4] \d{4}$/.test(String(h ?? "").trim())) cols.push(c); });
     const fyRow = rows[byLabel["fiscal year"]], qRow = rows[byLabel["quarter"]], nRow = rows[byLabel["period #"]];
-    const tabPeriods = cols.map((c) => ({ n: Number(nRow[c]), fy: Number(fyRow[c]), q: Number(qRow[c]) }));
+    // Period # is worked out from fiscal year and quarter (same as the workbook's formula), so a file saved without
+    // calculated values (e.g. straight from a script) still reads correctly.
+    const fy0 = Math.min(...cols.map((c) => Number(fyRow[c])));
+    const tabPeriods = cols.map((c) => ({ n: (Number(fyRow[c]) - fy0) * 4 + Number(qRow[c]), fy: Number(fyRow[c]), q: Number(qRow[c]) }));
     if (!periods) periods = tabPeriods;
     else if (JSON.stringify(periods) !== JSON.stringify(tabPeriods)) warnings.push(`${tab}: period columns differ from other tabs; skipped.`);
     if (periods !== tabPeriods && JSON.stringify(periods) !== JSON.stringify(tabPeriods)) continue;
