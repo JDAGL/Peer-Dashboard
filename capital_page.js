@@ -1,5 +1,5 @@
 // Returns tab: operating ROE build table, ROE decomposition bars, business-model map, company trend.
-// v5 components: underwriting, core investment, fund gains, non-P&C businesses, outside investors, corporate and other, tax;
+// v5 components: underwriting, core investment, fund gains, non-P&C businesses, noncontrolling interests, corporate and other, tax;
 // then non-operating items to net income ROE. (The book value build is on the Capital tab: capital_structure.js.)
 import { showTip, hideTip, el, text, niceTicks, scale, legend } from "./charts.js";
 import { COHORTS } from "./reserves_summary.js";
@@ -11,11 +11,20 @@ const COMP = [
   { k: "c_core", label: "Core investment", color: "#1baf7a" },
   { k: "c_fund", label: "Fund gains", color: "#8fd6b4" },
   { k: "c_nonpc", label: "Non-P&C businesses", color: "#6250d6" },
-  { k: "c_out", label: "Outside investors' share", color: "#e87ba4" },
+  { k: "c_out", label: "Noncontrolling interests", color: "#e87ba4" },
   { k: "c_corp", label: "Corporate and other", color: "#eb6834" },
   { k: "c_tax", label: "Tax", color: "#898781" },
 ];
 const SELF_NAME = "Ascot Group";
+// Footnote with each defined term in bold (text set with textContent only)
+function defs(title, items) {
+  const box = document.createElement("div"); box.className = "viz-note defs";
+  if (title) { const t = document.createElement("p"); t.style.margin = "8px 0 4px"; const b = document.createElement("strong"); b.textContent = title; t.append(b); box.append(t); }
+  items.forEach(([term, text]) => { const p = document.createElement("p"); p.style.margin = "3px 0";
+    if (term) { const b = document.createElement("strong"); b.textContent = term; p.append(b, document.createTextNode(": ")); }
+    p.append(document.createTextNode(text)); box.append(p); });
+  return box;
+}
 const COHORT_COLOR = { lc: "#2a78d6", es: "#eb6834", bm: "#1baf7a", ld: "#eda100" };
 const SELF = "ASCOT";
 const h = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
@@ -25,7 +34,7 @@ const median = (a) => { const s = a.filter(isNum).sort((x, y) => x - y); if (!s.
 const plabel = (p) => `${p - Math.floor((p - 1) / 4) * 4}Q${String(Math.floor((p - 1) / 4)).slice(2)}`;
 const COMPANY_NOTES = {
   CNA: "Includes the Life & Group (long-term care) run-off block: investment leverage is overstated and its losses sit in other operating.",
-  HG: "Hamilton's operating income includes marked-to-market gains on the Two Sigma Hamilton Fund. Where the workbook separates them, they show as fund gains (net of outside investors) and core investment covers the rest of the portfolio; otherwise they sit in investment and the yield swings.",
+  HG: "Hamilton's operating income includes the TS Hamilton Fund's result (marked-to-market gains and the fund's own net investment income). Where the workbook separates it, it shows as fund gains after Two Sigma's incentive allocation, and core investment covers the rest of the portfolio; otherwise it sits in investment and the yield swings.",
   ASIC: "Ategrity's adjusted net income includes realized and unrealized gains on its consolidated fund. Where the workbook separates them, they show as fund gains; otherwise they sit in investment and the yield swings.",
   MKL: "No after-tax operating measure is published, so operating ROE is blank; pre-tax decomposition shown.",
   BEZ: "No after-tax operating measure published; pre-tax decomposition shown.", LRE: "No after-tax operating measure published; pre-tax decomposition shown.", CRE: "No after-tax operating measure published; pre-tax decomposition shown.",
@@ -58,14 +67,14 @@ export function renderCapital(container, cap, st, onState) {
   // ---------- 1. ROE build table (top of the tab) ----------
   {
     const card = h("div", "viz-card");
-    card.append(h("h3", null, `Operating ROE build · ${viewLab}`), h("p", "viz-sub", "Underwriting margin × underwriting leverage + core investment yield × leverage + fund gains + non-P&C businesses + outside investors' share + corporate and other = pre-tax ROE; less tax = operating ROE; plus non-operating items = net income ROE. Click a column heading to sort; click a company for its trend. ⚑ = check flag from the workbook (hover for detail)."));
+    card.append(h("h3", null, `Operating ROE build · ${viewLab}`), h("p", "viz-sub", "Underwriting margin × underwriting leverage + core investment yield × leverage + fund gains + non-P&C businesses + noncontrolling interests + corporate and other = pre-tax ROE; less tax = operating ROE; plus non-operating items = net income ROE. Click a column heading to sort; click a company for its trend. ⚑ = check flag from the workbook (hover for detail)."));
     const pts = (v) => !isNum(v) ? "–" : (v < 0 ? `(${(Math.abs(v) * 100).toFixed(1)})` : (v * 100).toFixed(1));
     const groups = [
       { l: "Underwriting", color: COMP[0].color, cols: [{ k: "uw_margin", l: "Margin", f: pct }, { k: "op_lev", l: "× Leverage", f: x2 }, { k: "c_uw", l: "= ROE pts", f: pts, sum: true }] },
       { l: "Core investment", color: COMP[1].color, cols: [{ k: "core_yield", l: "Yield", f: (v) => pct(v, 2) }, { k: "core_lev", l: "× Leverage", f: x2 }, { k: "c_core", l: "= ROE pts", f: pts, sum: true }] },
       { l: "Fund gains", color: COMP[2].color, cols: [{ k: "c_fund", l: "ROE pts", f: pts, sum: true }] },
       { l: "Non-P&C", color: COMP[3].color, cols: [{ k: "c_nonpc", l: "ROE pts", f: pts, sum: true }] },
-      { l: "Outside investors", color: COMP[4].color, cols: [{ k: "c_out", l: "ROE pts", f: pts, sum: true }] },
+      { l: "Noncontrolling interests", color: COMP[4].color, cols: [{ k: "c_out", l: "ROE pts", f: pts, sum: true }] },
       { l: "Corporate and other", color: COMP[5].color, cols: [{ k: "c_corp", l: "ROE pts", f: pts, sum: true }] },
       { l: "Pre-tax ROE", cols: [{ k: "pretax", l: "", f: pct, total: true }] },
       { l: "Tax", color: COMP[6].color, cols: [{ k: "c_tax", l: "ROE pts", f: pts, sum: true }] },
@@ -101,12 +110,22 @@ export function renderCapital(container, cap, st, onState) {
       tb.append(tr);
     });
     const med = h("tr", "cohort-row"); med.append(h("td", null, "Peer median"));
-    // Fund gains, non-P&C and outside investors: a blank means the company has none, so it counts as zero in the median
+    // Fund gains, non-P&C and noncontrolling interests: a blank means the company has none, so it counts as zero in the median
     const ZERO_IF_BLANK = new Set(["c_fund", "c_nonpc", "c_out"]);
     addCells(med, (k) => median(peers.map((r) => (ZERO_IF_BLANK.has(k) && !isNum(val(r, k)) && isNum(r.m.pretax) ? 0 : val(r, k))))); med.append(h("td")); tb.append(med);
     tbl.append(tb); const wrap = h("div", "tablewrap"); wrap.append(tbl); card.append(wrap);
     if (selfNote) card.append(selfNote);
-    card.append(h("p", "viz-note", "Each row adds across: underwriting + core investment + fund gains + non-P&C + outside investors + corporate and other = pre-tax ROE; + tax = operating ROE; + non-operating items = net income ROE. Medians are taken column by column, so the median row does not add across; in the fund gains, non-P&C and outside investors columns a blank counts as zero. All on average common equity (incl. AOCI), annualized. Core investment = (net investment income + other investment income − non-P&C segment income − fund gains) ÷ core invested assets (investments + cash + funds held, less non-P&C segment assets and funds). Fund gains = realized and unrealized gains on a fund that the company includes in operating income (Hamilton's Two Sigma Hamilton Fund, Ategrity's consolidated fund), net of outside investors. Non-P&C businesses = segments outside P&C (e.g. CNA Life & Group, Hartford Employee Benefits); a segment's investment income moves here only when its invested assets are disclosed. Outside investors' share = operating income belonging to noncontrolling interests (e.g. RenaissanceRe's joint ventures). Corporate and other = fees, foreign exchange, interest expense, corporate costs, operating adjustments and preferred dividends. Non-operating items = net income ROE less operating ROE (realized and unrealized gains, one-offs the company excludes). IFRS 17 companies' investment result is net of insurance finance expense."));
+    card.append(defs("How to read the table", [
+      [null, "Each row adds across: underwriting + core investment + fund gains + non-P&C + noncontrolling interests + corporate and other = pre-tax ROE; + tax = operating ROE; + non-operating = net income ROE. All on average common equity (including AOCI), annualized. Medians are taken column by column, so the median row does not add across; in the fund gains, non-P&C and noncontrolling interests columns a blank counts as zero."],
+      ["Underwriting", "underwriting margin (underwriting income ÷ net premiums earned) × underwriting leverage (annualized net premiums earned ÷ equity)."],
+      ["Core investment", "yield × leverage on the core portfolio: (net investment income + other investment income − non-P&C segment investment income − fund gains) ÷ core invested assets (investments + cash + funds held, less non-P&C segment assets and fund assets). IFRS 17 companies' investment result is net of insurance finance expense."],
+      ["Fund gains", "results the company includes in operating income that peers' measures exclude. For Hamilton's TS Hamilton Fund and Ategrity's consolidated fund: the fund's whole result (realized and unrealized gains plus its own net investment income, usually a loss after management fees), after the fund manager's incentive allocation, including Hamilton's additional yearly allocation; fund return and leverage are in the chart tooltip. For RenaissanceRe (cat bonds), SiriusPoint and Hiscox: realized and unrealized gains on directly held portfolios, whose interest stays in core investment."],
+      ["Non-P&C", "results of businesses outside P&C, such as CNA Life & Group, Hartford Employee Benefits, Markel Ventures and W. R. Berkley's non-insurance businesses. A segment's investment income moves here only when its invested assets are disclosed (not for Chubb Life or Old Republic Title in 2026). Chubb Life and Old Republic Title results that sit inside underwriting income stay in underwriting."],
+      ["Noncontrolling interests", "the share of operating income belonging to third parties in vehicles the company consolidates (for example RenaissanceRe's DaVinci and Medici). Underwriting and investment include 100% of those vehicles; this column takes the third parties' share back out. Hamilton and Ategrity show 0.0: their only noncontrolling interest is the fund manager's incentive allocation (a performance fee: at Hamilton 30% of fund profits above a high watermark plus 25% of yearly profits above a 10% return; at Ategrity 20%), which is already netted from fund gains."],
+      ["Corporate and other", "fees, foreign exchange, interest expense, corporate costs, operating adjustments and preferred dividends."],
+      ["Tax", "operating ROE less pre-tax ROE (derived)."],
+      ["Non-operating", "net income ROE less operating ROE: realized and unrealized gains and one-off items the company's operating measure excludes."],
+    ]));
 
     // Other indicators, collapsed
     const det = h("details", "ctx"); det.open = !!st.ctxOpen; det.addEventListener("toggle", () => { st.ctxOpen = det.open; }); det.append(h("summary", null, "Other capital indicators (not part of the ROE build)"));
@@ -122,7 +141,13 @@ export function renderCapital(container, cap, st, onState) {
       oc.forEach((c) => tr.append(h("td", "num", c.f(ov(r, c.k))))); if (!r.ph) tr.addEventListener("click", () => { st.company = r.t; onState(true); }); b2.append(tr); });
     const m2 = h("tr", "cohort-row"); m2.append(h("td", null, "Peer median")); oc.forEach((c) => m2.append(h("td", "num", c.f(median(peers.map((r) => ov(r, c.k))))))); b2.append(m2);
     t2.append(b2); const w2 = h("div", "tablewrap"); w2.append(t2); det.append(w2,
-      h("p", "viz-note", "Total investment yield and leverage are on all invested assets before the v5 split (the previous 'investment' figures). Writing leverage = annualized net premiums written (NPW) ÷ equity; it runs ahead of underwriting leverage when a company is growing. Reserve leverage = net loss reserves ÷ common equity. Financial leverage = (debt + preferred) ÷ (debt + preferred + common equity). Reported operating ROE uses each company's own definition; the workbook's 'Reported ROE definition' column explains each gap."));
+      defs(null, [
+        ["Total investment yield and leverage", "all invested assets before the v5 split (the previous 'investment' figures)."],
+        ["Writing leverage", "annualized net premiums written (NPW) ÷ equity; it runs ahead of underwriting leverage when a company is growing."],
+        ["Reserve leverage", "net loss reserves ÷ common equity."],
+        ["Financial leverage", "(debt + preferred) ÷ (debt + preferred + common equity)."],
+        ["Reported operating ROE", "each company's own definition; the workbook's 'Reported ROE definition' column explains each gap."],
+      ]));
     card.append(det);
     container.append(card);
   }
@@ -131,7 +156,7 @@ export function renderCapital(container, cap, st, onState) {
   {
     const card = h("div", "viz-card");
     card.append(h("h3", null, `Where operating ROE comes from · ${viewLab}`),
-      h("p", "viz-sub", "Standardized operating ROE on average common equity, split into underwriting (margin × underwriting leverage), core investment (yield × investment leverage), fund gains, non-P&C businesses, outside investors' share, corporate and other, and tax. The dot is operating ROE; a hollow ring means only the pre-tax sum is available."));
+      h("p", "viz-sub", "Standardized operating ROE on average common equity, split into underwriting (margin × underwriting leverage), core investment (yield × investment leverage), fund gains, non-P&C businesses, noncontrolling interests, corporate and other, and tax. The dot is operating ROE; a hollow ring means only the pre-tax sum is available."));
     const list = [...rows].sort((a, b) => (b.t === SELF) - (a.t === SELF) || ((isNum(b.m.std_oroe) ? b.m.std_oroe : b.m.pretax ?? -9) - (isNum(a.m.std_oroe) ? a.m.std_oroe : a.m.pretax ?? -9)));
     const W = Math.max(card.clientWidth || 1100, 760) - 40, rowH = 26, left = 230, right = 90, top = 22, H = top + list.length * rowH + 28;
     let lo = 0, hi = 0;
