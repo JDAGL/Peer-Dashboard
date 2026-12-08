@@ -1,19 +1,19 @@
 // Capital & ROE decomposition: reads the Inputs tab of PC_Peer_Capital_ROE_vN.xlsx and
-// reproduces the workbook's Calc tab (quarter, annualized) plus a trailing-twelve-month view.
-
+// reproduces the workbook's Calc tab (quarter, annualized) plus trailing-twelve-month, YTD and full-year views.
+// v5: investment split into core portfolio and marked-to-market funds; other operating split into
+// non-P&C businesses, outside investors' share and corporate and other; non-operating step to net income ROE.
 const HEAD = {"Ticker": "ticker", "Company": "company", "Fiscal year": "fy", "Quarter": "q", "Period index": "pidx", "Basis": "basis", "Quarters covered": "qc", "Period reported as": "asof", "Total shareholders' equity": "te", "Preferred equity": "pref", "Common shareholders' equity": "ce", "AOCI attributable to common": "aoci", "Goodwill and intangible assets": "gwi", "Total debt": "debt", "Total investments": "inv", "Cash and cash equivalents": "cash", "Funds held (asset)": "fh", "Net loss reserves": "nlr", "Net premiums written": "npw", "Net premiums earned": "npe", "Underwriting income": "uwi", "Underwriting income source": "uwsrc", "Combined ratio (reported)": "cr", "Net investment income": "nii", "Other investment-related income": "oii", "Insurance finance expense (IFRS 17)": "ife", "Fee and other income": "fee", "Interest expense": "intx", "Corporate and other expenses": "corp", "Foreign exchange gains (losses)": "fx", "Operating income adjustments (pre-tax)": "opadj", "Noncontrolling interests' share of operating income": "nci", "Income tax expense (total)": "tax", "Operating income (reported, after tax, to common)": "opinc", "Net income to common": "ni", "Preferred dividends": "prefdiv", "Reported ROE": "roe_rep", "Reported operating ROE": "oroe_rep", "Reported ROE definition": "roe_def", "Tracker NPE": "t_npe", "Tracker combined ratio": "t_cr", "Tracker book value (common equity)": "t_bv", "Tracker net income to common": "t_ni", "Tracker operating income": "t_oi", "Source document and page": "source", "Notes": "notes", "Noncontrolling interests (equity)": "ncieq", "Noncontrolling interests' share of investment result": "nci_inv"};
 Object.assign(HEAD, { "Common shares outstanding (m)": "shares", "Book value per share (reported)": "bvps_rep", "Tangible book value per share (reported)": "tbvps_rep", "Common dividends declared": "cdiv", "Dividends declared per common share": "dps", "Share repurchases": "buyb", "Other changes in common equity (reported)": "oeq_rep", "Reported BVPS growth plus dividends": "g_rep", "Reported growth definition": "g_def" });
-const OPTIONAL = new Set(["ncieq", "nci_inv", "shares", "bvps_rep", "tbvps_rep", "cdiv", "dps", "buyb", "oeq_rep", "g_rep", "g_def"]);
+Object.assign(HEAD, { "Non-P&C segment result before investment income (pre-tax)": "nonpc_res", "Non-P&C segment net investment income": "nonpc_nii", "Non-P&C segment invested assets": "nonpc_ia", "Marked-to-market fund assets": "mtm_ia", "Marked-to-market fund gains in operating income (pre-tax)": "mtm_g" });
+const OPTIONAL = new Set(["ncieq", "nci_inv", "shares", "bvps_rep", "tbvps_rep", "cdiv", "dps", "buyb", "oeq_rep", "g_rep", "g_def", "nonpc_res", "nonpc_nii", "nonpc_ia", "mtm_ia", "mtm_g"]);
 const TEXT = new Set(["g_def", "ticker", "company", "basis", "asof", "uwsrc", "roe_def", "source", "notes"]);
 const isNum = (v) => typeof v === "number" && !isNaN(v);
 const N = (v) => (isNum(v) ? v : 0);
-
 export const isCapitalWorkbook = (wb) => {
   if (!wb.SheetNames.includes("Inputs")) return false;
   const ws = wb.Sheets["Inputs"], ref = ws["!ref"]; if (!ref) return false;
   return Object.keys(ws).some((k) => /^[A-Z]+1$/.test(k) && String(ws[k].v || "").startsWith("Operating income adjustments"));
 };
-
 export function parseCapitalWorkbook(XLSX, wb, fileName = "") {
   const warnings = [];
   const rows = XLSX.utils.sheet_to_json(wb.Sheets["Inputs"], { header: 1, raw: true, defval: null });
@@ -40,7 +40,6 @@ export function parseCapitalWorkbook(XLSX, wb, fileName = "") {
   if (!out.length) throw new Error("The Inputs tab has no filled rows.");
   return { kind: "capital", fileName, parsedAt: new Date().toISOString(), rows: out, warnings };
 }
-
 // ---------- quarter (annualized), identical to the workbook's Calc tab ----------
 export function buildCapital(data) {
   const by = {}; data.rows.forEach((r) => (by[`${r.ticker}|${r.pidx}`] = r));
@@ -48,6 +47,11 @@ export function buildCapital(data) {
   const names = Object.fromEntries(data.rows.map((r) => [r.ticker, r.company]));
   const periods = [...new Set(data.rows.filter((r) => isNum(r.ce) && isNum(r.qc)).map((r) => r.pidx))].sort((a, b) => a - b);
   const prior = (t, p, k) => { for (const d of [1, 2]) { const r = by[`${t}|${p - d}`]; if (r && r[k] !== null && r[k] !== undefined) return r[k]; } return null; };
+  // v5 asset splits for one row (mirror Calc BO and BP): fund assets net of outside investors; core = the rest less non-P&C assets
+  const mvOf = (r) => isNum(r.nonpc_nii) && isNum(r.nonpc_ia);
+  const fundOf = (r) => (r && isNum(r.mtm_ia) ? r.mtm_ia - (isNum(r.nci_inv) ? N(r.ncieq) : 0) : null);
+  const coreOf = (r) => { if (!r || !isNum(r.inv)) return null; const j = r.inv + N(r.cash) + N(r.fh) - (isNum(r.nci_inv) ? N(r.ncieq) : 0); const f = fundOf(r); return j - (mvOf(r) ? r.nonpc_ia : 0) - (isNum(f) ? f : 0); };
+  const priorVal = (t, p, fn) => { for (const d of [1, 2]) { const v = fn(by[`${t}|${p - d}`]); if (isNum(v)) return v; } return null; };
   const cache = {};
   function quarter(t, p) {
     const key = `${t}|${p}`; if (key in cache) return cache[key];
@@ -83,13 +87,42 @@ export function buildCapital(data) {
     const std_oroe_xa = isNum(r.opinc) && isNum(ann) ? div(r.opinc * ann, avg_ce_xa) : null;
     const std_roe = isNum(r.ni) && isNum(ann) ? div(r.ni * ann, avg_ce) : null;
     const br_oroe = isNum(r.oroe_rep) && isNum(std_oroe) ? r.oroe_rep - std_oroe : null;
-    return (cache[key] = { r, has, ann, avg_ce, avg_ce_xa, avg_ia, ia, inv_lev, op_lev, wr_lev, res_lev, fin_lev, uw_margin, inv_yield, c_uw, c_inv, c_oth, pretax, std_oroe, c_tax, imp_tax, std_oroe_xa, std_roe, br_oroe, tce: isNum(r.ce) && isNum(r.gwi) ? r.ce - r.gwi : null });
+    // v5 splits (Calc BO to CG)
+    const mv = mvOf(r), fund = fundOf(r), core = isNum(ia) ? coreOf(r) : null;
+    const core_open = isNum(core) ? priorVal(t, p, coreOf) : null, fund_open = isNum(fund) ? priorVal(t, p, fundOf) : null;
+    const avg_core = isNum(core) ? (isNum(core_open) ? (core_open + core) / 2 : core) : null;
+    const avg_fund = isNum(fund) ? (isNum(fund_open) ? (fund_open + fund) / 2 : fund) : null;
+    const core_inc = isNum(inv_inc) ? inv_inc - (mv ? r.nonpc_nii : 0) - (isNum(r.mtm_g) ? r.mtm_g - N(r.nci_inv) : 0) : null;
+    const fund_inc = isNum(inv_inc) && isNum(r.mtm_g) ? r.mtm_g - N(r.nci_inv) : null;
+    const v5 = splits({ has, ann, avg_ce, c_inv, c_oth, std_roe, std_oroe, core_inc, fund_inc, avg_core, avg_fund,
+      nonpc: isNum(r.nonpc_res) || mv ? N(r.nonpc_res) + (mv ? r.nonpc_nii : 0) : null, res: N(r.nonpc_res),
+      outside: isNum(r.nci) || isNum(r.nci_inv) ? -(N(r.nci) - N(r.nci_inv)) : null });
+    return (cache[key] = { r, has, ann, avg_ce, avg_ce_xa, avg_ia, ia, inv_lev, op_lev, wr_lev, res_lev, fin_lev, uw_margin, inv_yield, c_uw, c_inv, c_oth, pretax, std_oroe, c_tax, imp_tax, std_oroe_xa, std_roe, br_oroe, tce: isNum(r.ce) && isNum(r.gwi) ? r.ce - r.gwi : null, ...v5 });
   }
-
-  // ---------- trailing twelve months ending at period e ----------
-  function ttm(t, e) {
-    const win = []; for (let p = e - 3; p <= e; p++) { const r = by[`${t}|${p}`]; if (r && isNum(r.qc) && isNum(r.ce)) win.push(r); }
-    if (win.reduce((s, r) => s + r.qc, 0) !== 4 || win[win.length - 1].pidx !== e) return null;
+  // v5 component split; amounts are for the period, annualized by ann = 4 / quarters
+  function splits(o) {
+    const div = (a, b) => (isNum(a) && isNum(b) && b !== 0 ? a / b : null);
+    const A = (v) => (isNum(v) && isNum(o.ann) ? v * o.ann : null);
+    const c_core = isNum(o.c_inv) ? div(A(o.core_inc), o.avg_ce) : null;
+    const c_fund = isNum(o.c_inv) && isNum(o.fund_inc) ? div(A(o.fund_inc), o.avg_ce) : null;
+    const c_nonpc = o.has && isNum(o.nonpc) ? div(A(o.nonpc), o.avg_ce) : null;
+    const c_out = o.has && isNum(o.outside) ? div(A(o.outside), o.avg_ce) : null;
+    const resPts = div(A(o.res), o.avg_ce);
+    const c_corp = isNum(o.c_oth) && isNum(resPts) ? o.c_oth - resPts - N(c_out) : null;
+    const core_yield = isNum(o.core_inc) && isNum(o.avg_core) ? div(A(o.core_inc), o.avg_core) : null;
+    const core_lev = isNum(o.avg_core) && isNum(o.avg_ce) ? div(o.avg_core, o.avg_ce) : null;
+    const fund_ret = isNum(o.fund_inc) && isNum(o.avg_fund) ? div(A(o.fund_inc), o.avg_fund) : null;
+    const fund_lev = isNum(o.avg_fund) && isNum(o.avg_ce) ? div(o.avg_fund, o.avg_ce) : null;
+    return { c_core, c_fund, c_nonpc, c_out, c_corp, c_nonop: isNum(o.std_roe) && isNum(o.std_oroe) ? o.std_roe - o.std_oroe : null,
+      core_yield, core_lev, fund_ret, fund_lev, inv_lev_pc: isNum(core_lev) ? core_lev + N(fund_lev) : null, avg_core: o.avg_core, avg_fund: o.avg_fund };
+  }
+  // ---------- several periods s..e (TTM, YTD, full year), annualized by 4 / quarters ----------
+  const ttm = (t, e) => span(t, e - 3, e);
+  const ytd = (t, e) => span(t, Math.floor((e - 1) / 4) * 4 + 1, e);
+  function span(t, s, e) {
+    const nq = e - s + 1, ann = 4 / nq;
+    const win = []; for (let p = s; p <= e; p++) { const r = by[`${t}|${p}`]; if (r && isNum(r.qc) && isNum(r.ce)) win.push(r); }
+    if (!win.length || win.reduce((s, r) => s + r.qc, 0) !== nq || win[win.length - 1].pidx !== e) return null;
     const first = win[0], last = win[win.length - 1];
     const ce_open = prior(t, first.pidx, "ce"); if (!isNum(ce_open)) return null;
     const avg_ce = (ce_open + last.ce) / 2;
@@ -104,21 +137,34 @@ export function buildCapital(data) {
     const div = (a, b) => (isNum(a) && isNum(b) && b !== 0 ? a / b : null);
     const inv_inc = isNum(nii) ? nii + sumOpt("oii") + sumOpt("ife") - sumOpt("nci_inv") : null;
     const other = sumOpt("fee") + sumOpt("fx") - sumOpt("intx") - sumOpt("corp") + sumOpt("opadj") - sumOpt("nci") + sumOpt("nci_inv") - sumOpt("prefdiv");
-    const inv_lev = div(avg_ia, avg_ce), op_lev = div(npe, avg_ce), uw_margin = div(uwi, npe), inv_yield = div(inv_inc, avg_ia);
+    const A = (v) => (isNum(v) ? v * ann : null);
+    const inv_lev = div(avg_ia, avg_ce), op_lev = div(A(npe), avg_ce), uw_margin = div(uwi, npe), inv_yield = div(A(inv_inc), avg_ia);
     const c_uw = isNum(uw_margin) && isNum(op_lev) ? uw_margin * op_lev : null;
     const c_inv = isNum(inv_yield) && isNum(inv_lev) ? inv_yield * inv_lev : null;
-    const c_oth = div(other, avg_ce);
+    const c_oth = div(A(other), avg_ce);
     const pretax = isNum(c_uw) && isNum(c_inv) ? c_uw + c_inv + N(c_oth) : null;
-    const std_oroe = div(opinc, avg_ce);
+    const std_oroe = div(A(opinc), avg_ce);
     const c_tax = isNum(std_oroe) && isNum(pretax) ? std_oroe - pretax : null;
     const aoci_open = prior(t, first.pidx, "aoci");
     const avg_ce_xa = isNum(last.aoci) && isNum(aoci_open) ? (ce_open - aoci_open + last.ce - last.aoci) / 2 : null;
-    return { r: last, has: true, avg_ce, avg_ia, inv_lev, op_lev, wr_lev: div(npw, avg_ce), res_lev: div(last.nlr, last.ce),
+    // v5 splits: income summed over the window, assets at the window's end and opening
+    const std_roe = div(A(ni), avg_ce);
+    const core = coreOf(last), core_open = isNum(core) ? priorVal(t, first.pidx, coreOf) : null;
+    const fund = fundOf(last), fund_open = isNum(fund) ? priorVal(t, first.pidx, fundOf) : null;
+    const avg_core = isNum(core) && isNum(core_open) ? (core_open + core) / 2 : null;
+    const avg_fund = isNum(fund) && isNum(fund_open) ? (fund_open + fund) / 2 : null;
+    const mvNii = win.reduce((s, r) => s + (mvOf(r) ? r.nonpc_nii : 0), 0), anyMv = win.some(mvOf);
+    const anyFund = win.some((r) => isNum(r.mtm_g)), fundSum = win.reduce((s, r) => s + (isNum(r.mtm_g) ? r.mtm_g - N(r.nci_inv) : 0), 0);
+    const anyRes = win.some((r) => isNum(r.nonpc_res)), resSum = sumOpt("nonpc_res");
+    const anyOut = win.some((r) => isNum(r.nci) || isNum(r.nci_inv));
+    const v5 = splits({ has: true, ann, avg_ce, c_inv, c_oth, std_roe, std_oroe, avg_core, avg_fund,
+      core_inc: isNum(inv_inc) ? inv_inc - mvNii - fundSum : null, fund_inc: anyFund && isNum(inv_inc) ? fundSum : null,
+      nonpc: anyRes || anyMv ? resSum + mvNii : null, res: resSum, outside: anyOut ? -(sumOpt("nci") - sumOpt("nci_inv")) : null });
+    return { ...v5, r: last, has: true, ann, avg_ce, avg_ia, inv_lev, op_lev, wr_lev: div(A(npw), avg_ce), res_lev: div(last.nlr, last.ce),
       fin_lev: isNum(last.debt) ? div(last.debt + N(last.pref), last.debt + N(last.pref) + last.ce) : null,
       uw_margin, inv_yield, c_uw, c_inv, c_oth, pretax, std_oroe, c_tax, imp_tax: isNum(c_tax) && isNum(pretax) ? div(-c_tax, pretax) : null,
-      std_oroe_xa: div(opinc, avg_ce_xa), std_roe: div(ni, avg_ce), br_oroe: null, tce: isNum(last.gwi) ? last.ce - last.gwi : null };
+      std_oroe_xa: div(A(opinc), avg_ce_xa), std_roe, br_oroe: null, tce: isNum(last.gwi) ? last.ce - last.gwi : null };
   }
-
   // ---------- book value build: quarter (discrete, not annualized), identical to Calc ----------
   const bvCache = {};
   function bvq(t, p) {
@@ -150,7 +196,6 @@ export function buildCapital(data) {
     o.b_ce = isNum(a.dce) ? a.dce / a.ce_open : null;
     o.b_gw = isNum(a.dgwi) ? -a.dgwi / a.tce_open : null;
     o.b_tce = isNum(a.tce) && isNum(a.tce_open) ? a.tce / a.tce_open - 1 : null;
-    // tangible view: same amounts over opening tangible equity
     const T = (amt) => (isNum(amt) && isNum(a.tce_open) && isNum(a.dce) ? amt / a.tce_open : null);
     o.t_op = T(a.opinc); o.t_ni = T(a.ni); o.t_nonop = isNum(o.t_ni) && isNum(o.t_op) ? o.t_ni - o.t_op : null; o.t_oci = T(a.daoci);
     o.t_div = isNum(a.cdiv) ? T(-a.cdiv) : null; o.t_buy = isNum(a.buyb) ? T(-a.buyb) : null; o.t_oth = T(a.oth_amt);
@@ -185,9 +230,9 @@ export function buildCapital(data) {
     out.openP = openP; return out;
   }
   const bvTtm = (t, e) => bvSpan(t, e - 4, e);
+  const bvYtd = (t, e) => bvSpan(t, Math.floor((e - 1) / 4) * 4, e);
   const firstP = Math.min(...data.rows.filter((r) => isNum(r.ce)).map((r) => r.pidx));
   const bvCum = (t, e) => bvSpan(t, firstP, e);
-
   // flags, same rules as the workbook (quarter view)
   function flags(m) {
     if (!m || !m.has || !m.r) return [];
@@ -211,5 +256,5 @@ export function buildCapital(data) {
     }
     return f;
   }
-  return { tickers, names, periods, quarter, ttm, flags, by, bvq, bvTtm, bvCum, firstP };
+  return { tickers, names, periods, quarter, ttm, ytd, flags, by, bvq, bvTtm, bvYtd, bvCum, firstP };
 }

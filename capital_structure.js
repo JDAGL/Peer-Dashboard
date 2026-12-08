@@ -73,7 +73,11 @@ export function renderCapitalStructure(container, cap, st, onState) {
   };
   const rows = tickers.map((t) => ({ t, m: bal(t) })).filter((r) => r.m);
   const lagOf = Object.fromEntries(rows.filter((r) => r.m.lag).map((r) => [r.t, r.m.lag]));
-  const nm = (t) => (cap.names[t] || t) + (lagOf[t] ? ` (${lagOf[t]})` : "");
+  const nm = (t) => (cap.names[t] || (t === SELF ? "Ascot Group" : t)) + (lagOf[t] ? ` (${lagOf[t]})` : "");
+  // Ascot placeholder row in the tables until its capital rows are filled
+  const hasSelf = rows.some((r) => r.t === SELF);
+  const tableRows = hasSelf ? rows : [{ t: SELF, m: {}, ph: true }, ...rows];
+  const selfNote = () => (hasSelf ? null : h("p", "viz-note", "Ascot Group: no capital data yet. Its row fills in once the ASCOT rows of the capital workbook are entered and published."));
   const peers = rows.filter((r) => r.t !== SELF);
   const asLab = `as at ${plabel(asOf)}`;
   const missing = tickers.filter((t) => !rows.some((r) => r.t === t));
@@ -101,13 +105,13 @@ export function renderCapitalStructure(container, cap, st, onState) {
     list.forEach((r) => {
       const tr = h("tr", r.t === SELF ? "self" : ""); const name = h("td"); name.append(h("span", null, nm(r.t)), h("span", "tk", r.t)); tr.append(name);
       cols.forEach((c) => tr.append(h("td", "num" + (c.first ? " gstart" : "") + (c.total ? " total" : ""), c.f(v(r, c)))));
-      if (flagFn) { const fl = flagFn(r); const ftd = h("td", "flag", fl.length ? "⚑" : ""); if (fl.length) ftd.title = fl.join(" · "); tr.append(ftd); }
-      tr.addEventListener("click", () => goTrend(r.t)); tb.append(tr);
+      if (flagFn) { const fl = r.ph ? [] : flagFn(r); const ftd = h("td", "flag", fl.length ? "⚑" : ""); if (fl.length) ftd.title = fl.join(" · "); tr.append(ftd); }
+      if (!r.ph) tr.addEventListener("click", () => goTrend(r.t)); tb.append(tr);
     });
     const med = h("tr", "cohort-row"); med.append(h("td", null, "Peer median"));
     cols.forEach((c) => med.append(h("td", "num" + (c.first ? " gstart" : ""), c.med ? c.f(median(list.filter((r) => r.t !== SELF).map((r) => v(r, c)))) : "")));
     if (flagFn) med.append(h("td")); tb.append(med);
-    tbl.append(tb); const wrap = h("div", "tablewrap"); wrap.append(tbl); return wrap;
+    tbl.append(tb); const wrap = h("div", "tablewrap"); wrap.append(tbl); const sn = selfNote(); if (sn) wrap.append(sn); return wrap;
   }
 
   // ---------- 1. capital stack chart ----------
@@ -173,7 +177,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
         { k: "nci", l: "Noncontrolling interests ($m)", v: (m) => m.nci, f: usd },
         { k: "g_ce", l: "Common equity YoY", v: (m) => m.g_ce, f: pct, med: true },
       ] },
-    ], rows, (m) => m.dp_cap));
+    ], tableRows, (m) => m.dp_cap));
     card.append(h("p", "viz-note", "Total capital = total debt + preferred equity + common shareholders' equity (incl. AOCI). (Debt + preferred) ÷ capital is the same financial leverage measure shown on the Returns tab. Noncontrolling interests are shown for reference and left out of capital, since they belong to outside investors (for example the Two Sigma Hamilton Fund at Hamilton and the third-party capital at RenaissanceRe); a blank means none was entered."));
     container.append(card);
   }
@@ -197,7 +201,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
         { k: "gw_ce", l: "Goodwill ÷ common equity", v: (m) => m.gw_ce, f: pct, med: true },
         { k: "g_tce", l: "Tangible equity YoY", v: (m) => m.g_tce, f: pct, med: true },
       ] },
-    ], rows, (m) => -N0(m.aoci_eff)));
+    ], tableRows, (m) => -N0(m.aoci_eff)));
     const noA = rows.filter((r) => !isNum(r.m.aoci)).map((r) => nm(r.t)), noG = rows.filter((r) => !isNum(r.m.gwi)).map((r) => nm(r.t));
     card.append(h("p", "viz-note", "AOCI is attributable to common shareholders. Negative AOCI (in brackets) reduces tangible equity; it reverses as bonds bought at lower yields mature or are sold." +
       (noA.length ? ` No AOCI entered: ${noA.join(", ")} (IFRS reporters without a separate AOCI line show blank).` : "") + (noG.length ? ` No goodwill entered: ${noG.join(", ")}.` : "")));
@@ -232,7 +236,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
         { k: "bvps_rep", l: "BVPS", v: (m) => m.bvps_rep, f: ps },
         { k: "tbvps_rep", l: "Tangible BVPS", v: (m) => m.tbvps_rep, f: ps },
       ] },
-    ], rows, (m) => m.g_tbvps, flags));
+    ], tableRows, (m) => m.g_tbvps, flags));
     card.append(h("p", "viz-note", "BVPS = common equity ÷ shares; tangible BVPS = (common equity − goodwill and intangibles) ÷ shares; ex-AOCI versions take AOCI out first. Growth is not adjusted for dividends (the book value build below adds them back). Stock splits are restated in the workbook (RLI 2-for-1, January 2025; W. R. Berkley 3-for-2, June 2024)."));
     container.append(card);
   }

@@ -1,5 +1,6 @@
-// Returns tab: ROE decomposition bars, business-model map, ROE build table, company trend.
-// (The book value build moved to the Capital tab: capital_structure.js.)
+// Returns tab: operating ROE build table, ROE decomposition bars, business-model map, company trend.
+// v5 components: underwriting, core investment, fund gains, non-P&C businesses, outside investors, corporate and other, tax;
+// then non-operating items to net income ROE. (The book value build is on the Capital tab: capital_structure.js.)
 import { showTip, hideTip, el, text, niceTicks, scale, legend } from "./charts.js";
 import { COHORTS } from "./reserves_summary.js";
 
@@ -7,10 +8,14 @@ const isNum = (v) => typeof v === "number" && !isNaN(v);
 const INK = { primary: "#0b0b0b", secondary: "#52514e", muted: "#898781", grid: "#e1e0d9", axis: "#c3c2b7" };
 const COMP = [
   { k: "c_uw", label: "Underwriting", color: "#2a78d6" },
-  { k: "c_inv", label: "Investment", color: "#1baf7a" },
-  { k: "c_oth", label: "Other operating", color: "#eb6834" },
-  { k: "c_tax", label: "Tax and other", color: "#898781" },
+  { k: "c_core", label: "Core investment", color: "#1baf7a" },
+  { k: "c_fund", label: "Fund gains", color: "#8fd6b4" },
+  { k: "c_nonpc", label: "Non-P&C businesses", color: "#6250d6" },
+  { k: "c_out", label: "Outside investors' share", color: "#e87ba4" },
+  { k: "c_corp", label: "Corporate and other", color: "#eb6834" },
+  { k: "c_tax", label: "Tax", color: "#898781" },
 ];
+const SELF_NAME = "Ascot Group";
 const COHORT_COLOR = { lc: "#2a78d6", es: "#eb6834", bm: "#1baf7a", ld: "#eda100" };
 const SELF = "ASCOT";
 const h = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
@@ -20,7 +25,8 @@ const median = (a) => { const s = a.filter(isNum).sort((x, y) => x - y); if (!s.
 const plabel = (p) => `${p - Math.floor((p - 1) / 4) * 4}Q${String(Math.floor((p - 1) / 4)).slice(2)}`;
 const COMPANY_NOTES = {
   CNA: "Includes the Life & Group (long-term care) run-off block: investment leverage is overstated and its losses sit in other operating.",
-  HG: "Investment result includes the consolidated Two Sigma Hamilton Fund, which is marked to market, so quarterly yields swing (TTM is steadier). Where the workbook nets out outside investors, yield and leverage are on Hamilton's own share.",
+  HG: "Hamilton's operating income includes marked-to-market gains on the Two Sigma Hamilton Fund. Where the workbook separates them, they show as fund gains (net of outside investors) and core investment covers the rest of the portfolio; otherwise they sit in investment and the yield swings.",
+  ASIC: "Ategrity's adjusted net income includes realized and unrealized gains on its consolidated fund. Where the workbook separates them, they show as fund gains; otherwise they sit in investment and the yield swings.",
   MKL: "No after-tax operating measure is published, so operating ROE is blank; pre-tax decomposition shown.",
   BEZ: "No after-tax operating measure published; pre-tax decomposition shown.", LRE: "No after-tax operating measure published; pre-tax decomposition shown.", CRE: "No after-tax operating measure published; pre-tax decomposition shown.",
 };
@@ -40,17 +46,90 @@ export function renderCapital(container, cap, st, onState) {
   };
   const rows = tickers.map((t) => ({ t, m: getAsOf(t) })).filter((r) => r.m && r.m.has && (isNum(r.m.pretax) || isNum(r.m.std_oroe)));
   const lagOf = Object.fromEntries(rows.filter((r) => r.m.lag).map((r) => [r.t, r.m.lag]));
-  const nm = (t) => (cap.names[t] || t) + (lagOf[t] ? ` (${lagOf[t]})` : "");
+  const nm = (t) => (cap.names[t] || (t === SELF ? SELF_NAME : t)) + (lagOf[t] ? ` (${lagOf[t]})` : "");
+  // Ascot placeholder row in the tables until its capital rows are filled
+  const tableRows = rows.some((r) => r.t === SELF) ? rows : [{ t: SELF, m: { r: {} }, ph: true }, ...rows];
+  const selfNote = rows.some((r) => r.t === SELF) ? null : h("p", "viz-note", "Ascot Group: no capital data yet. Its row fills in once the ASCOT rows of the capital workbook are entered and published.");
   const fyOf = (p) => Math.floor((p - 1) / 4);
   const viewLab = per === "ttm" ? `TTM to ${plabel(asOf)}` : per === "q" ? `${plabel(asOf)}, annualized` : per === "fy" ? `FY ${fyOf(asOf)}` : `YTD ${plabel(asOf)}, annualized`;
   const peers = rows.filter((r) => r.t !== SELF);
   const medOroe = median(peers.map((r) => r.m.std_oroe));
 
-  // ---------- 1. where ROE comes from ----------
+  // ---------- 1. ROE build table (top of the tab) ----------
+  {
+    const card = h("div", "viz-card");
+    card.append(h("h3", null, `Operating ROE build · ${viewLab}`), h("p", "viz-sub", "Underwriting margin × underwriting leverage + core investment yield × leverage + fund gains + non-P&C businesses + outside investors' share + corporate and other = pre-tax ROE; less tax = operating ROE; plus non-operating items = net income ROE. Click a column heading to sort; click a company for its trend. ⚑ = check flag from the workbook (hover for detail)."));
+    const pts = (v) => !isNum(v) ? "–" : (v < 0 ? `(${(Math.abs(v) * 100).toFixed(1)})` : (v * 100).toFixed(1));
+    const groups = [
+      { l: "Underwriting", color: COMP[0].color, cols: [{ k: "uw_margin", l: "Margin", f: pct }, { k: "op_lev", l: "× Leverage", f: x2 }, { k: "c_uw", l: "= ROE pts", f: pts, sum: true }] },
+      { l: "Core investment", color: COMP[1].color, cols: [{ k: "core_yield", l: "Yield", f: (v) => pct(v, 2) }, { k: "core_lev", l: "× Leverage", f: x2 }, { k: "c_core", l: "= ROE pts", f: pts, sum: true }] },
+      { l: "Fund gains", color: COMP[2].color, cols: [{ k: "c_fund", l: "ROE pts", f: pts, sum: true }] },
+      { l: "Non-P&C", color: COMP[3].color, cols: [{ k: "c_nonpc", l: "ROE pts", f: pts, sum: true }] },
+      { l: "Outside investors", color: COMP[4].color, cols: [{ k: "c_out", l: "ROE pts", f: pts, sum: true }] },
+      { l: "Corporate and other", color: COMP[5].color, cols: [{ k: "c_corp", l: "ROE pts", f: pts, sum: true }] },
+      { l: "Pre-tax ROE", cols: [{ k: "pretax", l: "", f: pct, total: true }] },
+      { l: "Tax", color: COMP[6].color, cols: [{ k: "c_tax", l: "ROE pts", f: pts, sum: true }] },
+      { l: "Operating ROE", cols: [{ k: "std_oroe", l: "", f: pct, total: true }] },
+      { l: "Non-operating", cols: [{ k: "c_nonop", l: "ROE pts", f: pts, sum: true }] },
+      { l: "Net income ROE", cols: [{ k: "std_roe", l: "", f: pct, total: true }] },
+    ];
+    const cols = groups.flatMap((g, gi) => g.cols.map((c, ci) => ({ ...c, first: ci === 0 && gi > 0 })));
+    const val = (r, k) => r.m[k];
+    let list = [...tableRows];
+    const key = (r) => isNum(r.m.std_oroe) ? r.m.std_oroe : isNum(r.m.pretax) ? r.m.pretax : -9;
+    if (st.sort) list.sort((a, b) => { const x = val(a, st.sort.k), y = val(b, st.sort.k); if (!isNum(x)) return 1; if (!isNum(y)) return -1; return (x - y) * st.sort.d; });
+    else list.sort((a, b) => key(b) - key(a));
+    list.sort((a, b) => (b.t === SELF) - (a.t === SELF));
+    const tbl = h("table", "scorecard capital-table dupont");
+    const g1 = h("tr", "grp"); const c0 = h("th", null, "Company"); c0.rowSpan = 2; g1.append(c0);
+    groups.forEach((g, gi) => { const th = h("th", gi ? "gstart" : "", ""); th.colSpan = g.cols.length;
+      if (g.color) { const sw = h("span", "sw"); sw.style.background = g.color; th.append(sw); } th.append(document.createTextNode(g.l)); g1.append(th); });
+    const fl0 = h("th", null, ""); fl0.rowSpan = 2; g1.append(fl0);
+    const thr = h("tr");
+    cols.forEach((c) => { const th = h("th", (c.first ? "gstart " : "") + "num", (c.l || "%") + (st.sort?.k === c.k ? (st.sort.d > 0 ? " ▲" : " ▼") : "")); th.style.cursor = "pointer";
+      th.addEventListener("click", () => { st.sort = st.sort?.k === c.k ? { k: c.k, d: -st.sort.d } : { k: c.k, d: -1 }; onState(); }); thr.append(th); });
+    const thead = h("thead"); thead.append(g1, thr); tbl.append(thead);
+    const tb = h("tbody");
+    const addCells = (tr, get) => cols.forEach((c) => tr.append(h("td", "num" + (c.first ? " gstart" : "") + (c.sum ? " sum" : "") + (c.total ? " total" : ""), c.f(get(c.k)))));
+    list.forEach((r) => {
+      const tr = h("tr", r.t === SELF ? "self" : ""); const name = h("td"); name.append(h("span", null, nm(r.t)), h("span", "tk", r.t)); tr.append(name);
+      addCells(tr, (k) => val(r, k));
+      const fl = per !== "q" || r.ph ? [] : cap.flags(r.m); const ftd = h("td", "flag", fl.length || COMPANY_NOTES[r.t] ? "⚑" : "");
+      if (fl.length || COMPANY_NOTES[r.t]) { ftd.title = [...fl, COMPANY_NOTES[r.t]].filter(Boolean).join(" · ") + (r.m.r.notes ? "\n\nNotes: " + String(r.m.r.notes).slice(0, 600) : ""); }
+      tr.append(ftd);
+      if (!r.ph) tr.addEventListener("click", () => { st.company = r.t; onState(true); });
+      tb.append(tr);
+    });
+    const med = h("tr", "cohort-row"); med.append(h("td", null, "Peer median"));
+    addCells(med, (k) => median(peers.map((r) => val(r, k)))); med.append(h("td")); tb.append(med);
+    tbl.append(tb); const wrap = h("div", "tablewrap"); wrap.append(tbl); card.append(wrap);
+    if (selfNote) card.append(selfNote);
+    card.append(h("p", "viz-note", "Each row adds across: underwriting + core investment + fund gains + non-P&C + outside investors + corporate and other = pre-tax ROE; + tax = operating ROE; + non-operating items = net income ROE. Medians are taken column by column, so the median row does not add across. All on average common equity (incl. AOCI), annualized. Core investment = (net investment income + other investment income − non-P&C segment income − fund gains) ÷ core invested assets (investments + cash + funds held, less non-P&C segment assets and funds). Fund gains = realized and unrealized gains on a fund that the company includes in operating income (Hamilton's Two Sigma Hamilton Fund, Ategrity's consolidated fund), net of outside investors. Non-P&C businesses = segments outside P&C (e.g. CNA Life & Group, Hartford Employee Benefits); a segment's investment income moves here only when its invested assets are disclosed. Outside investors' share = operating income belonging to noncontrolling interests (e.g. RenaissanceRe's joint ventures). Corporate and other = fees, foreign exchange, interest expense, corporate costs, operating adjustments and preferred dividends. Non-operating items = net income ROE less operating ROE (realized and unrealized gains, one-offs the company excludes). IFRS 17 companies' investment result is net of insurance finance expense."));
+
+    // Other indicators, collapsed
+    const det = h("details", "ctx"); det.open = !!st.ctxOpen; det.addEventListener("toggle", () => { st.ctxOpen = det.open; }); det.append(h("summary", null, "Other capital indicators (not part of the ROE build)"));
+    const oc = [
+      { k: "std_oroe_xa", l: "Operating ROE ex-AOCI", f: pct }, { k: "inv_yield", l: "Total investment yield (before split)", f: (v) => pct(v, 2) }, { k: "inv_lev", l: "Total investment leverage", f: x2 },
+      { k: "rep", l: "Reported operating ROE", f: pct }, { k: "br_oroe", l: "Reported less standardized (pts)", f: pts },
+      { k: "wr_lev", l: "Writing leverage (NPW ÷ equity)", f: x2 }, { k: "res_lev", l: "Reserve leverage", f: x2 }, { k: "fin_lev", l: "Financial leverage", f: pct },
+    ];
+    const ov = (r, k) => k === "rep" ? r.m.r.oroe_rep : r.m[k];
+    const t2 = h("table", "scorecard capital-table"), h2 = h("tr"); h2.append(h("th", null, "Company")); oc.forEach((c) => h2.append(h("th", "num", c.l)));
+    const th2 = h("thead"); th2.append(h2); t2.append(th2); const b2 = h("tbody");
+    list.forEach((r) => { const tr = h("tr", r.t === SELF ? "self" : ""); const name = h("td"); name.append(h("span", null, nm(r.t)), h("span", "tk", r.t)); tr.append(name);
+      oc.forEach((c) => tr.append(h("td", "num", c.f(ov(r, c.k))))); if (!r.ph) tr.addEventListener("click", () => { st.company = r.t; onState(true); }); b2.append(tr); });
+    const m2 = h("tr", "cohort-row"); m2.append(h("td", null, "Peer median")); oc.forEach((c) => m2.append(h("td", "num", c.f(median(peers.map((r) => ov(r, c.k))))))); b2.append(m2);
+    t2.append(b2); const w2 = h("div", "tablewrap"); w2.append(t2); det.append(w2,
+      h("p", "viz-note", "Total investment yield and leverage are on all invested assets before the v5 split (the previous 'investment' figures). Writing leverage = annualized net premiums written (NPW) ÷ equity; it runs ahead of underwriting leverage when a company is growing. Reserve leverage = net loss reserves ÷ common equity. Financial leverage = (debt + preferred) ÷ (debt + preferred + common equity). Reported operating ROE uses each company's own definition; the workbook's 'Reported ROE definition' column explains each gap."));
+    card.append(det);
+    container.append(card);
+  }
+
+  // ---------- 2. where ROE comes from ----------
   {
     const card = h("div", "viz-card");
     card.append(h("h3", null, `Where operating ROE comes from · ${viewLab}`),
-      h("p", "viz-sub", "Standardized operating ROE on average common equity, split into underwriting (margin × underwriting leverage), investment (yield × investment leverage), other operating items and tax. The dot is operating ROE; a hollow ring means only the pre-tax sum is available."));
+      h("p", "viz-sub", "Standardized operating ROE on average common equity, split into underwriting (margin × underwriting leverage), core investment (yield × investment leverage), fund gains, non-P&C businesses, outside investors' share, corporate and other, and tax. The dot is operating ROE; a hollow ring means only the pre-tax sum is available."));
     const list = [...rows].sort((a, b) => (b.t === SELF) - (a.t === SELF) || ((isNum(b.m.std_oroe) ? b.m.std_oroe : b.m.pretax ?? -9) - (isNum(a.m.std_oroe) ? a.m.std_oroe : a.m.pretax ?? -9)));
     const W = Math.max(card.clientWidth || 1100, 760) - 40, rowH = 26, left = 230, right = 90, top = 22, H = top + list.length * rowH + 28;
     let lo = 0, hi = 0;
@@ -75,7 +154,9 @@ export function renderCapital(container, cap, st, onState) {
         ...COMP.map((c) => ({ value: pct(m[c.k]), label: c.label, color: c.color })),
         { value: pct(m.std_oroe), label: "Operating ROE (standardized)" },
         { value: `${pct(m.uw_margin)} × ${x2(m.op_lev)}`, label: "UW margin × underwriting leverage" },
-        { value: `${pct(m.inv_yield, 2)} × ${x2(m.inv_lev)}`, label: "Investment yield × investment leverage" },
+        { value: `${pct(m.core_yield, 2)} × ${x2(m.core_lev)}`, label: "Core yield × core investment leverage" },
+        ...(isNum(m.c_fund) ? [{ value: `${pct(m.fund_ret)} × ${x2(m.fund_lev)}`, label: "Fund return × fund leverage" }] : []),
+        { value: pct(m.c_nonop), label: "Non-operating items" }, { value: pct(m.std_roe), label: "Net income ROE" },
         ...(isNum(m.imp_tax) ? [{ value: pct(m.imp_tax), label: "Implied tax rate" }] : []),
         ...(COMPANY_NOTES[t] ? [{ value: "", label: COMPANY_NOTES[t] }] : []),
       ], `${nm(t)} · ${viewLab}`));
@@ -90,11 +171,11 @@ export function renderCapital(container, cap, st, onState) {
     container.append(card);
   }
 
-  // ---------- 2. business model map ----------
+  // ---------- 3. business model map ----------
   {
     const card = h("div", "viz-card");
-    card.append(h("h3", null, `Business model map · ${viewLab}`), h("p", "viz-sub", "Investment leverage (average invested assets ÷ average common equity) against underwriting leverage (annualized net premiums earned ÷ average common equity). Equity includes AOCI. Lines at the peer medians. Reinsurers and investment-heavy models sit right; premium-heavy specialty writers sit up."));
-    const pts = rows.filter((r) => isNum(r.m.inv_lev) && isNum(r.m.op_lev));
+    card.append(h("h3", null, `Business model map · ${viewLab}`), h("p", "viz-sub", "Investment leverage (average P&C invested assets, core plus funds, ÷ average common equity; non-P&C segment assets excluded where the workbook separates them) against underwriting leverage (annualized net premiums earned ÷ average common equity). Equity includes AOCI. Lines at the peer medians. Reinsurers and investment-heavy models sit right; premium-heavy specialty writers sit up."));
+    const pts = rows.filter((r) => isNum(r.m.inv_lev_pc) && isNum(r.m.op_lev)).map((r) => ({ ...r, m: { ...r.m, inv_lev: r.m.inv_lev_pc } }));
     if (pts.length >= 3) {
       const W = Math.max(card.clientWidth || 1100, 760) - 40, H = 420, L = 60, R = 30, T = 16, B = 46;
       const xt = niceTicks(0, Math.max(...pts.map((p) => p.m.inv_lev)), 6), yt = niceTicks(0, Math.max(...pts.map((p) => p.m.op_lev)), 5);
@@ -124,70 +205,6 @@ export function renderCapital(container, cap, st, onState) {
       card.append(svg);
       legend(card, [...COHORTS.map((c) => ({ label: c.label, color: COHORT_COLOR[c.key], kind: "dot" })), { label: "Ascot", color: "#e0007a", kind: "dot" }, { label: "Peer medians", color: INK.secondary }]);
     } else card.append(h("p", "viz-empty", "Not enough companies with leverage data for this period."));
-    container.append(card);
-  }
-
-  // ---------- 3. ROE build (DuPont) ----------
-  {
-    const card = h("div", "viz-card");
-    card.append(h("h3", null, `Operating ROE build · ${viewLab}`), h("p", "viz-sub", "Underwriting margin × underwriting leverage + investment yield × investment leverage + other operating = pre-tax ROE; less tax = operating ROE. Click a column heading to sort; click a company for its trend. ⚑ = check flag from the workbook (hover for detail)."));
-    const pts = (v) => !isNum(v) ? "–" : (v < 0 ? `(${(Math.abs(v) * 100).toFixed(1)})` : (v * 100).toFixed(1));
-    const groups = [
-      { l: "Underwriting", color: COMP[0].color, cols: [{ k: "uw_margin", l: "Margin", f: pct }, { k: "op_lev", l: "× Leverage", f: x2 }, { k: "c_uw", l: "= ROE pts", f: pts, sum: true }] },
-      { l: "Investment", color: COMP[1].color, cols: [{ k: "inv_yield", l: "Yield", f: (v) => pct(v, 2) }, { k: "inv_lev", l: "× Leverage", f: x2 }, { k: "c_inv", l: "= ROE pts", f: pts, sum: true }] },
-      { l: "Other operating", color: COMP[2].color, cols: [{ k: "c_oth", l: "ROE pts", f: pts, sum: true }] },
-      { l: "Pre-tax ROE", cols: [{ k: "pretax", l: "", f: pct, total: true }] },
-      { l: "Tax", color: COMP[3].color, cols: [{ k: "c_tax", l: "ROE pts", f: pts, sum: true }] },
-      { l: "Operating ROE", cols: [{ k: "std_oroe", l: "", f: pct, total: true }] },
-    ];
-    const cols = groups.flatMap((g, gi) => g.cols.map((c, ci) => ({ ...c, first: ci === 0 && gi > 0 })));
-    const val = (r, k) => r.m[k];
-    let list = [...rows];
-    const key = (r) => isNum(r.m.std_oroe) ? r.m.std_oroe : isNum(r.m.pretax) ? r.m.pretax : -9;
-    if (st.sort) list.sort((a, b) => { const x = val(a, st.sort.k), y = val(b, st.sort.k); if (!isNum(x)) return 1; if (!isNum(y)) return -1; return (x - y) * st.sort.d; });
-    else list.sort((a, b) => key(b) - key(a));
-    list.sort((a, b) => (b.t === SELF) - (a.t === SELF));
-    const tbl = h("table", "scorecard capital-table dupont");
-    const g1 = h("tr", "grp"); const c0 = h("th", null, "Company"); c0.rowSpan = 2; g1.append(c0);
-    groups.forEach((g, gi) => { const th = h("th", gi ? "gstart" : "", ""); th.colSpan = g.cols.length;
-      if (g.color) { const sw = h("span", "sw"); sw.style.background = g.color; th.append(sw); } th.append(document.createTextNode(g.l)); g1.append(th); });
-    const fl0 = h("th", null, ""); fl0.rowSpan = 2; g1.append(fl0);
-    const thr = h("tr");
-    cols.forEach((c) => { const th = h("th", (c.first ? "gstart " : "") + "num", (c.l || "%") + (st.sort?.k === c.k ? (st.sort.d > 0 ? " ▲" : " ▼") : "")); th.style.cursor = "pointer";
-      th.addEventListener("click", () => { st.sort = st.sort?.k === c.k ? { k: c.k, d: -st.sort.d } : { k: c.k, d: -1 }; onState(); }); thr.append(th); });
-    const thead = h("thead"); thead.append(g1, thr); tbl.append(thead);
-    const tb = h("tbody");
-    const addCells = (tr, get) => cols.forEach((c) => tr.append(h("td", "num" + (c.first ? " gstart" : "") + (c.sum ? " sum" : "") + (c.total ? " total" : ""), c.f(get(c.k)))));
-    list.forEach((r) => {
-      const tr = h("tr", r.t === SELF ? "self" : ""); const name = h("td"); name.append(h("span", null, nm(r.t)), h("span", "tk", r.t)); tr.append(name);
-      addCells(tr, (k) => val(r, k));
-      const fl = per !== "q" ? [] : cap.flags(r.m); const ftd = h("td", "flag", fl.length || COMPANY_NOTES[r.t] ? "⚑" : "");
-      if (fl.length || COMPANY_NOTES[r.t]) { ftd.title = [...fl, COMPANY_NOTES[r.t]].filter(Boolean).join(" · ") + (r.m.r.notes ? "\n\nNotes: " + String(r.m.r.notes).slice(0, 600) : ""); }
-      tr.append(ftd);
-      tr.addEventListener("click", () => { st.company = r.t; onState(true); });
-      tb.append(tr);
-    });
-    const med = h("tr", "cohort-row"); med.append(h("td", null, "Peer median"));
-    addCells(med, (k) => median(peers.map((r) => val(r, k)))); med.append(h("td")); tb.append(med);
-    tbl.append(tb); const wrap = h("div", "tablewrap"); wrap.append(tbl); card.append(wrap);
-    card.append(h("p", "viz-note", "Each row adds across: underwriting pts + investment pts + other operating pts = pre-tax ROE; pre-tax ROE + tax pts = operating ROE. Medians are taken column by column, so the median row does not add across. All on average common equity (incl. AOCI), annualized. Underwriting leverage = net premiums earned ÷ equity; investment leverage = invested assets (investments + cash + funds held) ÷ equity. Other operating = fees, foreign exchange, interest expense, corporate costs, operating adjustments, noncontrolling interests and preferred dividends. IFRS 17 companies' investment result is net of insurance finance expense. Where a company consolidates a fund or joint venture with outside investors and the workbook gives their share, investment is shown on the company's own share (outside investors' income and capital removed)."));
-
-    // Other indicators, collapsed
-    const det = h("details", "ctx"); det.open = !!st.ctxOpen; det.addEventListener("toggle", () => { st.ctxOpen = det.open; }); det.append(h("summary", null, "Other capital indicators (not part of the ROE build)"));
-    const oc = [
-      { k: "std_oroe_xa", l: "Operating ROE ex-AOCI", f: pct }, { k: "std_roe", l: "ROE (net income)", f: pct },
-      { k: "rep", l: "Reported operating ROE", f: pct }, { k: "br_oroe", l: "Reported less standardized (pts)", f: pts },
-      { k: "wr_lev", l: "Writing leverage (NPW ÷ equity)", f: x2 }, { k: "res_lev", l: "Reserve leverage", f: x2 }, { k: "fin_lev", l: "Financial leverage", f: pct },
-    ];
-    const ov = (r, k) => k === "rep" ? r.m.r.oroe_rep : r.m[k];
-    const t2 = h("table", "scorecard capital-table"), h2 = h("tr"); h2.append(h("th", null, "Company")); oc.forEach((c) => h2.append(h("th", "num", c.l)));
-    const th2 = h("thead"); th2.append(h2); t2.append(th2); const b2 = h("tbody");
-    list.forEach((r) => { const tr = h("tr", r.t === SELF ? "self" : ""); const name = h("td"); name.append(h("span", null, nm(r.t)), h("span", "tk", r.t)); tr.append(name);
-      oc.forEach((c) => tr.append(h("td", "num", c.f(ov(r, c.k))))); tr.addEventListener("click", () => { st.company = r.t; onState(true); }); b2.append(tr); });
-    const m2 = h("tr", "cohort-row"); m2.append(h("td", null, "Peer median")); oc.forEach((c) => m2.append(h("td", "num", c.f(median(peers.map((r) => ov(r, c.k))))))); b2.append(m2);
-    t2.append(b2); const w2 = h("div", "tablewrap"); w2.append(t2); det.append(w2,
-      h("p", "viz-note", "Writing leverage = annualized net premiums written (NPW) ÷ equity; it runs ahead of underwriting leverage when a company is growing. Reserve leverage = net loss reserves ÷ common equity. Financial leverage = (debt + preferred) ÷ (debt + preferred + common equity). Reported operating ROE uses each company's own definition; the workbook's 'Reported ROE definition' column explains each gap."));
-    card.append(det);
     container.append(card);
   }
 
