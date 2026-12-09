@@ -25,6 +25,17 @@ const TBV_NOTES = {
   TRV: "Reported tangible book value per share is Travelers' adjusted measure (excludes AOCI and other items); the site's figure is common equity less goodwill and intangibles.",
 };
 
+// Sort options for the capital structure chart (Ascot always pinned first; blanks go last)
+const STACK_SORTS = [
+  { k: "dp", label: "(Debt + preferred) ÷ capital", short: "Debt + pref ÷ capital", v: (m) => m.dp_cap, dir: -1 },
+  { k: "d", label: "Debt ÷ capital", short: "Debt ÷ capital", v: (m) => m.d_cap, dir: -1 },
+  { k: "aoci", label: "AOCI effect on tangible equity (most negative first)", short: "AOCI effect", v: (m) => m.aoci_eff, dir: 1 },
+  { k: "tce", label: "Tangible equity ex-AOCI ÷ capital", short: "Tangible ex-AOCI ÷ capital", v: (m) => div(m.ce - m.gwi - N0(m.aoci), m.capital), dir: -1 },
+  { k: "gw", label: "Goodwill and intangibles ÷ capital", short: "Goodwill ÷ capital", v: (m) => div(m.gwi, m.capital), dir: -1 },
+  { k: "name", label: "Company name", short: "Debt + pref ÷ capital", v: (m) => m.dp_cap, dir: 0 },
+];
+const SORT_KEY = "capStackSort";
+
 const SEG = [
   { k: "tce_xa", label: "Tangible equity ex-AOCI", color: "#2a78d6" },
   { k: "gwi", label: "Goodwill and intangibles", color: "#e87ba4" },
@@ -117,11 +128,25 @@ export function renderCapitalStructure(container, cap, st, onState) {
   // ---------- 1. capital stack chart ----------
   {
     const card = h("div", "viz-card");
-    card.append(h("h3", null, `Capital structure · ${asLab}`),
-      h("p", "viz-sub", "Each bar is total capital (debt + preferred + common equity) split into its parts, as % of total capital. Common equity is shown as tangible equity ex-AOCI, goodwill and intangibles, and AOCI; negative AOCI sits left of zero. Labels: (debt + preferred) ÷ capital · AOCI effect on tangible equity. Click a company for its trend."));
+    if (!st.stackSort) { try { st.stackSort = localStorage.getItem(SORT_KEY) || "dp"; } catch { st.stackSort = "dp"; } }
+    const srt = STACK_SORTS.find((x) => x.k === st.stackSort) || STACK_SORTS[0];
+    const head = h("div", "trend-head"); head.append(h("h3", null, `Capital structure · ${asLab}`));
+    const lab = h("label", "muted", "Sort by "); const sel = h("select");
+    STACK_SORTS.forEach((x) => { const o = h("option", null, x.label); o.value = x.k; if (x.k === srt.k) o.selected = true; sel.append(o); });
+    sel.addEventListener("change", () => { st.stackSort = sel.value; try { localStorage.setItem(SORT_KEY, sel.value); } catch {} onState(); });
+    lab.append(sel); head.append(lab);
+    card.append(head,
+      h("p", "viz-sub", "Each bar is total capital (debt + preferred + common equity) split into its parts, as % of total capital. Common equity is shown as tangible equity ex-AOCI, goodwill and intangibles, and AOCI; negative AOCI sits left of zero. The number on the right is the measure the chart is sorted by (for company name, (debt + preferred) ÷ capital). Click a company for its trend."));
     const pts = rows.filter((r) => isNum(r.m.capital) && isNum(r.m.gwi) && r.m.capital > 0);
     const seg = (m, k) => k === "tce_xa" ? m.ce - m.gwi - N0(m.aoci) : k === "aoci" ? N0(m.aoci) : N0(m[k]);
-    const list = [...pts].sort((a, b) => (b.t === SELF) - (a.t === SELF) || N0(b.m.dp_cap) - N0(a.m.dp_cap));
+    const nmSort = (t) => cap.names[t] || t;
+    const list = [...pts].sort((a, b) => {
+      if ((b.t === SELF) - (a.t === SELF)) return (b.t === SELF) - (a.t === SELF);
+      if (srt.k === "name") return nmSort(a.t).localeCompare(nmSort(b.t));
+      const x = srt.v(a.m), y = srt.v(b.m);
+      if (!isNum(x)) return isNum(y) ? 1 : 0; if (!isNum(y)) return -1;
+      return (x - y) * srt.dir;
+    });
     if (list.length) {
       const W = Math.max(card.clientWidth || 1100, 760) - 40, rowH = 26, left = 230, right = 140, top = 22, H = top + list.length * rowH + 28;
       let lo = 0, hi = 1;
@@ -129,7 +154,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
       const ticks = niceTicks(lo, hi, 6), x = scale(ticks[0], ticks[ticks.length - 1], left, W - right);
       const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Capital structure" });
       ticks.forEach((t) => { el("line", { x1: x(t), x2: x(t), y1: top - 4, y2: H - 24, stroke: t === 0 ? INK.axis : INK.grid }, svg); text(svg, x(t), H - 8, pct(t, 0), { "text-anchor": "middle", fill: INK.muted, "font-size": 11 }); });
-      text(svg, W - right + 8, top - 8, "Debt+pref · AOCI effect", { fill: INK.muted, "font-size": 11 });
+      text(svg, W - right + 8, top - 8, srt.short, { fill: INK.muted, "font-size": 11 });
       list.forEach(({ t, m }, i) => {
         const y = top + i * rowH, bh = 16, yb = y + (rowH - bh) / 2, g = el("g", { class: "viz-hit" }, svg);
         el("rect", { x: 0, y, width: W, height: rowH, fill: t === SELF ? "#fdeaf4" : "transparent" }, g);
@@ -137,7 +162,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
         let pos = 0, neg = 0;
         SEG.forEach((c) => { const v = seg(m, c.k) / m.capital; if (!v) return; const a = v > 0 ? pos : neg, b = a + v; if (v > 0) pos = b; else neg = b;
           el("rect", { x: Math.min(x(a), x(b)), y: yb, width: Math.max(1, Math.abs(x(b) - x(a)) - 1), height: bh, fill: c.color, rx: 1.5 }, g); });
-        text(g, W - right + 8, y + rowH / 2 + 4, `${pct(m.dp_cap)} · ${pct(m.aoci_eff)}`, { "font-size": 11.5, fill: INK.primary, "font-weight": 600, class: "num" });
+        text(g, W - right + 8, y + rowH / 2 + 4, pct(srt.v(m)), { "font-size": 11.5, fill: INK.primary, "font-weight": 600, class: "num" });
         g.addEventListener("pointermove", (e) => showTip(e, [
           ...[...SEG].reverse().map((c) => ({ value: `${usd(seg(m, c.k))} (${pct(seg(m, c.k) / m.capital)})`, label: c.label + (c.k === "aoci" && !isNum(m.aoci) ? " (none entered)" : ""), color: c.color })),
           { value: usd(m.capital), label: "Total capital ($m)" },
