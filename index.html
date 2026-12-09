@@ -170,6 +170,7 @@
   <nav id="tabs">
     <button data-tab="dash" class="on">Summary Results</button>
     <button data-tab="charts">Charts</button>
+    <button data-tab="uw">Underwriting Detail</button>
     <button data-tab="reserving">Reserving Detail</button>
     <button data-tab="capstr">Capital</button>
     <button data-tab="capital">Returns</button>
@@ -221,6 +222,17 @@
       <select id="cAdd"></select>
     </div>
     <div id="vizArea"></div>
+  </section>
+
+  <section id="uw" class="hidden">
+    <p class="sub" id="uwInfo"></p>
+    <div class="controls">
+      <div class="toggle" id="uVT"></div>
+      <label>Fiscal year <select id="uFy"></select></label>
+      <label id="uQWrap">Quarter <select id="uQ"></select></label>
+      <label>Cohort <select id="uCohort"></select></label>
+    </div>
+    <div id="uwArea"></div>
   </section>
 
   <section id="reserving" class="hidden">
@@ -296,6 +308,7 @@ import { parseCapitalWorkbook, isCapitalWorkbook, buildCapital } from "./capital
 import { renderCapital } from "./capital_page.js";
 import { renderCapitalStructure } from "./capital_structure.js";
 import { renderCharts, SERIES_COLORS } from "./charts.js";
+import { renderUnderwriting } from "./underwriting.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -311,6 +324,7 @@ const state = { data: null, meta: null, isEditor: false, self: "", view: { type:
   charts: { metric: "cr", metricX: "gpwGrowth", picks: null, slots: {}, shape: "bars", hidden: [] },
   cap: null, capMeta: null, cst: { view: "q", asOf: null, cohort: "all", company: null, sort: null },
   sst: { asOf: null, cohort: "all", company: null, sort: null },
+  ust: { cohort: "all", company: null, sort: null, tsort: null },
   res: null, resMeta: null, rst: { measure: "pct", sort: "name", pick: null, cohort: "all", asOf: null } };
 try { const c = JSON.parse(localStorage.getItem("chartOpts") || "null"); if (c) Object.assign(state.charts, c); } catch {}
 try { const v = JSON.parse(localStorage.getItem("dashView") || "null"); if (v) state.view = v; } catch {}
@@ -361,7 +375,7 @@ async function loadData() {
   const years = [...new Set(state.data.periods.map((p) => p.fy))];
   if (!years.includes(state.view.fy)) Object.assign(state.view, latestPeriod(state.data));
   $("noData").classList.add("hidden"); $("dashBody").classList.remove("hidden");
-  renderControls(); render(); if (state.tab === "charts") renderChartsTab(); if (state.tab === "reserving") renderReservingTab();
+  renderControls(); render(); if (state.tab === "charts") renderChartsTab(); if (state.tab === "reserving") renderReservingTab(); if (state.tab === "uw") renderUwTab();
 }
 
 async function loadHistory() {
@@ -513,6 +527,30 @@ $("cAdd").addEventListener("change", (e) => { const t = e.target.value; if (t &&
 $("cPicks").addEventListener("click", (e) => { const t = e.target.dataset.rm; if (!t) return; state.charts.picks = state.charts.picks.filter((x) => x !== t); delete state.charts.slots[t]; renderChartsTab(); });
 let resizeTimer; window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (state.tab === "charts") renderChartsTab(); }, 200); });
 
+// ---------- Underwriting Detail (tracker data, shared period control) ----------
+try { const u = JSON.parse(localStorage.getItem("uwOpts") || "null"); if (u) Object.assign(state.ust, u); } catch {}
+function renderUwTab(scrollToTrend) {
+  if (!state.data) { $("uwInfo").textContent = "No tracker data yet. Use Upload data to load the P&C Peer Financials Tracker."; $("uwArea").replaceChildren(); return; }
+  $("uwInfo").textContent = $("dataInfo").textContent;
+  const v = state.view, st = state.ust;
+  $("uVT").innerHTML = VIEW_TYPES.map((t) => `<button data-t="${t}" class="${t === v.type ? "on" : ""}">${t}</button>`).join("");
+  const years = [...new Set(state.data.periods.map((p) => p.fy))].filter((y) => state.data.companies.some((c) => state.data.periods.some((p, i) => p.fy === y && typeof c.m.cr?.[i] === "number")));
+  $("uFy").innerHTML = years.map((y) => `<option ${y === v.fy ? "selected" : ""}>${y}</option>`).join("");
+  $("uQ").innerHTML = [1, 2, 3, 4].map((q) => `<option value="${q}" ${q === v.q ? "selected" : ""}>Q${q}</option>`).join("");
+  $("uQWrap").classList.toggle("hidden", v.type === "Annual");
+  $("uCohort").innerHTML = `<option value="all">All peers</option>` + COHORTS.map((c) => `<option value="${c.key}" ${c.key === st.cohort ? "selected" : ""}>${esc(c.label)}</option>`).join("");
+  try { localStorage.setItem("dashView", JSON.stringify(v)); localStorage.setItem("uwOpts", JSON.stringify({ cohort: st.cohort })); } catch {}
+  const y = window.scrollY;
+  renderUnderwriting($("uwArea"), state.data, v, st, (toTrend) => renderUwTab(toTrend), state.self);
+  window.scrollTo(0, y);
+  if (scrollToTrend) setTimeout(() => $("uwTrend")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+}
+$("uVT").addEventListener("click", (e) => { const t = e.target.dataset.t; if (!t) return; state.view.type = t; renderUwTab(); });
+$("uFy").addEventListener("change", (e) => { state.view.fy = +e.target.value; renderUwTab(); });
+$("uQ").addEventListener("change", (e) => { state.view.q = +e.target.value; renderUwTab(); });
+$("uCohort").addEventListener("change", (e) => { state.ust.cohort = e.target.value; renderUwTab(); });
+window.addEventListener("resize", () => { clearTimeout(window.__ut); window.__ut = setTimeout(() => { if (state.tab === "uw") renderUwTab(); }, 250); });
+
 // ---------- Reserving Detail ----------
 try { const r = JSON.parse(localStorage.getItem("resOpts") || "null"); if (r) Object.assign(state.rst, r); } catch {}
 function renderReservingTab() {
@@ -647,11 +685,12 @@ $("tabs").addEventListener("click", (e) => {
   const t = e.target.dataset.tab; if (!t) return;
   state.tab = t;
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
-  ["dash", "charts", "reserving", "capstr", "capital", "upload"].forEach((id) => $(id).classList.toggle("hidden", t !== id));
+  ["dash", "charts", "uw", "reserving", "capstr", "capital", "upload"].forEach((id) => $(id).classList.toggle("hidden", t !== id));
   if (t === "dash" && state.data) { renderControls(); render(); }
   if (t === "charts" && state.data) renderChartsTab();
   if (t === "capital") renderCapitalTab();
   if (t === "capstr") renderCapStrTab();
+  if (t === "uw") renderUwTab();
   if (t === "upload") loadHistory();
   if (t === "reserving") renderReservingTab();
 });
