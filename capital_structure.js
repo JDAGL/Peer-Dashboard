@@ -280,6 +280,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
       const last = win[win.length - 1];
       const sumReq = (k) => (win.every((r) => isNum(r[k])) ? win.reduce((a, r) => a + r[k], 0) : null);
       const oi = sumReq("opinc"), ni = sumReq("ni"), dv = sumReq("cdiv"), bb = sumReq("buyb");
+      const acq = win.reduce((a, r) => a + N0(r.acq_cash) + N0(r.acq_sh), 0);   // v6: blank = no acquisitions
       if (!isNum(dv) || !isNum(bb) || !isNum(ni)) return null;
       const base = isNum(oi) ? oi : ni, niBase = !isNum(oi);
       const dce = last.ce - open.ce, daoci = isNum(last.aoci) && isNum(open.aoci) ? last.aoci - open.aoci : 0;
@@ -290,7 +291,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
       const lev = (r) => (isNum(r.debt) ? div(r.debt + N0(r.pref), r.debt + N0(r.pref) + r.ce) : null);
       const yAgo = balAt(t, e - 4);
       return { base, niBase, dv, bb, ret: dv + bb, debtUse: isNum(dDebt) ? -dDebt - dPref : null, iss, dDebt, dPref,
-        kept: isNum(dDebt) ? base - dv - bb + dDebt + dPref + iss : null, avgCe,
+        acq, kept: isNum(dDebt) ? base - dv - bb + dDebt + dPref + iss - acq : null, avgCe, s,
         dLev: isNum(lev(last)) && isNum(lev(open)) ? lev(last) - lev(open) : null,
         shChg: yAgo && isNum(yAgo.shares) && isNum(last.shares) && yAgo.shares ? last.shares / yAgo.shares - 1 : null, endP: e };
     }
@@ -304,13 +305,15 @@ export function renderCapitalStructure(container, cap, st, onState) {
       { k: "bb", label: "Buybacks", color: "#1baf7a", v: (f) => f.bb },
       { k: "debt", label: "Debt and preferred repaid (+) or raised (−)", color: "#eb6834", v: (f) => f.debtUse },
       { k: "iss", label: "Net share issuance and other (−)", color: "#e87ba4", v: (f) => -f.iss },
-      { k: "kept", label: "Retained or deployed (incl. acquisitions)", color: "#b4b2a9", v: (f) => f.kept },
+      ...(cap.hasAcq ? [{ k: "acq", label: "Acquisitions (cash and shares)", color: "#6250d6", v: (f) => f.acq }] : []),
+      { k: "kept", label: cap.hasAcq ? "Retained or deployed" : "Retained or deployed (incl. acquisitions)", color: "#b4b2a9", v: (f) => f.kept },
     ];
     const DSORTS = [
       { k: "ret", label: "Total returned: dividends + buybacks (highest first)", short: "Returned", v: (f) => R(f, f.ret) },
       { k: "dv", label: "Dividends (highest first)", short: "Dividends", v: (f) => R(f, f.dv) },
       { k: "bb", label: "Buybacks (highest first)", short: "Buybacks", v: (f) => R(f, f.bb) },
       { k: "debt", label: "Debt repaid (most repaid first)", short: "Debt repaid (+)", v: (f) => R(f, f.debtUse) },
+      ...(cap.hasAcq ? [{ k: "acq", label: "Acquisitions (highest first)", short: "Acquisitions", v: (f) => R(f, f.acq) }] : []),
       { k: "kept", label: "Retained or deployed (highest first)", short: "Retained/deployed", v: (f) => R(f, f.kept) },
       { k: "sh", label: "Share count change YoY (largest fall first)", short: "Shares YoY", v: (f) => -N0(f.shChg) },
       { k: "name", label: "Company name", short: "Returned", v: (f) => R(f, f.ret) },
@@ -387,6 +390,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
         { k: "ret", l: "= Returned", v: rr("ret"), f: pct, med: true, total: true },
         { k: "debtUse", l: "Debt repaid (+) / raised (−)", v: rr("debtUse"), f: pct, med: true },
         { k: "iss", l: "Net issuance and other (adds capital)", v: (m) => (m && isNum(m.iss) ? R(m, m.iss) : null), f: pct, med: true },
+        ...(cap.hasAcq ? [{ k: "acq", l: "Acquisitions", v: rr("acq"), f: pct, med: true }] : []),
         { k: "kept", l: "Retained or deployed", v: rr("kept"), f: pct, med: true },
       ] },
       { l: "$m", cols: [
@@ -399,7 +403,22 @@ export function renderCapitalStructure(container, cap, st, onState) {
       ] },
     ], tRows, (m) => (m && isNum(m.avgCe) ? R(m, m.ret) : null));
     card.append(tbl);
-    card.append(h("p", "viz-note", "Dividends are common dividends declared (including specials) and buybacks are share repurchases, both summed over the period. Debt and preferred repaid or raised = change in period-end total debt and preferred equity, so a refinancing shows as no change and foreign-exchange moves are included. Net share issuance and other = the residual of the book value build: shares issued, stock compensation and other equity changes (shown as a negative use, since it adds capital). Retained or deployed = what is left: capital kept to grow book value or spent on acquisitions and other investment; acquisitions are not separated in this version. Share count YoY = period-end shares outstanding against a year earlier. % of operating income is shown only where operating income is positive. Bars beyond the axis are cut off and marked » or «; the table has the full figures."));
+    card.append(h("p", "viz-note", "Dividends are common dividends declared (including specials) and buybacks are share repurchases, both summed over the period. Debt and preferred repaid or raised = change in period-end total debt and preferred equity, so a refinancing shows as no change and foreign-exchange moves are included. Net share issuance and other = the residual of the book value build: shares issued, stock compensation and other equity changes (shown as a negative use, since it adds capital). " + (cap.hasAcq ? "Acquisitions = cash paid (net of cash acquired) plus the value of shares issued for acquisitions closed in the period, from the workbook's Deals tab. Retained or deployed = what is left: capital kept to grow book value or used for other investment." : "Retained or deployed = what is left: capital kept to grow book value or spent on acquisitions and other investment; acquisitions are not separated yet.") + " Share count YoY = period-end shares outstanding against a year earlier. % of operating income is shown only where operating income is positive. Bars beyond the axis are cut off and marked » or «; the table has the full figures."));
+    // acquisitions closed in the period (Deals tab)
+    if (cap.hasAcq) {
+      const inWin = (d) => tickers.includes(d.ticker) && d.pidx >= (per === "q" ? asOf : per === "ttm" ? asOf - 3 : Math.floor((asOf - 1) / 4) * 4 + 1) && d.pidx <= asOf;
+      const dl = cap.deals.filter(inWin).sort((a, b) => b.pidx - a.pidx || (b.price ?? 0) - (a.price ?? 0));
+      card.append(h("h3", null, `Acquisitions closed · ${perLab}`));
+      if (!dl.length) card.append(h("p", "viz-note", "No acquisitions recorded in the Deals tab for this period."));
+      else {
+        const t = h("table", "scorecard capital-table"), hr = h("tr");
+        ["Company", "Target", "Closed", "Price ($m)", "Cash, net ($m)", "Shares ($m)", "Debt-funded", "Source"].forEach((x, i) => hr.append(h("th", i >= 3 && i <= 5 ? "num" : null, x)));
+        const th = h("thead"); th.append(hr); t.append(th); const b = h("tbody");
+        dl.forEach((d) => { const tr = h("tr", d.ticker === SELF ? "self" : ""); const c0 = h("td"); c0.append(h("span", null, cap.names[d.ticker] || d.company || d.ticker), h("span", "tk", d.ticker)); tr.append(c0,
+          h("td", null, d.target), h("td", null, plabel(d.pidx)), h("td", "num", usd(d.price)), h("td", "num", usd(d.cash)), h("td", "num", usd(d.shares)), h("td", null, d.debt ? String(d.debt) : "–"), h("td", "muted", d.source ? String(d.source) : "")); b.append(tr); });
+        t.append(b); const w = h("div", "tablewrap"); w.append(t); card.append(w);
+      }
+    }
     container.append(card);
 
     // heat map: total returned (TTM) as % of average equity, by quarter

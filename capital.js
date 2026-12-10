@@ -5,7 +5,8 @@
 const HEAD = {"Ticker": "ticker", "Company": "company", "Fiscal year": "fy", "Quarter": "q", "Period index": "pidx", "Basis": "basis", "Quarters covered": "qc", "Period reported as": "asof", "Total shareholders' equity": "te", "Preferred equity": "pref", "Common shareholders' equity": "ce", "AOCI attributable to common": "aoci", "Goodwill and intangible assets": "gwi", "Total debt": "debt", "Total investments": "inv", "Cash and cash equivalents": "cash", "Funds held (asset)": "fh", "Net loss reserves": "nlr", "Net premiums written": "npw", "Net premiums earned": "npe", "Underwriting income": "uwi", "Underwriting income source": "uwsrc", "Combined ratio (reported)": "cr", "Net investment income": "nii", "Other investment-related income": "oii", "Insurance finance expense (IFRS 17)": "ife", "Fee and other income": "fee", "Interest expense": "intx", "Corporate and other expenses": "corp", "Foreign exchange gains (losses)": "fx", "Operating income adjustments (pre-tax)": "opadj", "Noncontrolling interests' share of operating income": "nci", "Income tax expense (total)": "tax", "Operating income (reported, after tax, to common)": "opinc", "Net income to common": "ni", "Preferred dividends": "prefdiv", "Reported ROE": "roe_rep", "Reported operating ROE": "oroe_rep", "Reported ROE definition": "roe_def", "Tracker NPE": "t_npe", "Tracker combined ratio": "t_cr", "Tracker book value (common equity)": "t_bv", "Tracker net income to common": "t_ni", "Tracker operating income": "t_oi", "Source document and page": "source", "Notes": "notes", "Noncontrolling interests (equity)": "ncieq", "Noncontrolling interests' share of investment result": "nci_inv"};
 Object.assign(HEAD, { "Common shares outstanding (m)": "shares", "Book value per share (reported)": "bvps_rep", "Tangible book value per share (reported)": "tbvps_rep", "Common dividends declared": "cdiv", "Dividends declared per common share": "dps", "Share repurchases": "buyb", "Other changes in common equity (reported)": "oeq_rep", "Reported BVPS growth plus dividends": "g_rep", "Reported growth definition": "g_def" });
 Object.assign(HEAD, { "Non-P&C segment result before investment income (pre-tax)": "nonpc_res", "Non-P&C segment net investment income": "nonpc_nii", "Non-P&C segment invested assets": "nonpc_ia", "Marked-to-market fund assets": "mtm_ia", "Marked-to-market fund gains in operating income (pre-tax)": "mtm_g" });
-const OPTIONAL = new Set(["ncieq", "nci_inv", "shares", "bvps_rep", "tbvps_rep", "cdiv", "dps", "buyb", "oeq_rep", "g_rep", "g_def", "nonpc_res", "nonpc_nii", "nonpc_ia", "mtm_ia", "mtm_g"]);
+Object.assign(HEAD, { "Acquisitions: cash paid, net of cash acquired": "acq_cash", "Acquisitions: shares issued (value)": "acq_sh" });
+const OPTIONAL = new Set(["ncieq", "nci_inv", "shares", "bvps_rep", "tbvps_rep", "cdiv", "dps", "buyb", "oeq_rep", "g_rep", "g_def", "nonpc_res", "nonpc_nii", "nonpc_ia", "mtm_ia", "mtm_g", "acq_cash", "acq_sh"]);
 const TEXT = new Set(["g_def", "ticker", "company", "basis", "asof", "uwsrc", "roe_def", "source", "notes"]);
 const isNum = (v) => typeof v === "number" && !isNaN(v);
 const N = (v) => (isNum(v) ? v : 0);
@@ -38,7 +39,22 @@ export function parseCapitalWorkbook(XLSX, wb, fileName = "") {
     if (hasAny) out.push(o);
   });
   if (!out.length) throw new Error("The Inputs tab has no filled rows.");
-  return { kind: "capital", fileName, parsedAt: new Date().toISOString(), rows: out, warnings };
+  // v6: Deals tab (one row per acquisition), if present
+  const deals = [];
+  if (wb.Sheets["Deals"]) {
+    const dr = XLSX.utils.sheet_to_json(wb.Sheets["Deals"], { header: 1, raw: true, defval: null });
+    const dh = (dr[0] || []).map((x) => String(x || "").trim());
+    const col = (start) => dh.findIndex((x) => x.startsWith(start));
+    const ix = { ticker: col("Ticker"), company: col("Company"), fy: col("Fiscal year"), q: col("Quarter"), target: col("Target"), price: col("Price"), cash: col("Cash paid"), shares: col("Shares issued"), debt: col("Funded by new debt"), gw: col("Goodwill"), bargain: col("Bargain"), source: col("Source"), notes: col("Notes") };
+    const numv = (v) => (typeof v === "number" ? v : v === null || v === "" ? null : (isNaN(Number(String(v).replace(/,/g, ""))) ? null : Number(String(v).replace(/,/g, ""))));
+    dr.slice(1).forEach((r, n) => {
+      if (!r || !r[ix.ticker] || !r[ix.target]) return;
+      const o = { ticker: String(r[ix.ticker]).trim(), company: r[ix.company], fy: numv(r[ix.fy]), q: numv(r[ix.q]), target: String(r[ix.target]).trim(), price: numv(r[ix.price]), cash: numv(r[ix.cash]), shares: numv(r[ix.shares]), debt: r[ix.debt], gw: numv(r[ix.gw]), bargain: numv(r[ix.bargain]), source: r[ix.source], notes: r[ix.notes] };
+      if (!isNum(o.fy) || !isNum(o.q)) { warnings.push(`Deals row ${n + 2}: fiscal year or quarter missing; skipped.`); return; }
+      o.pidx = o.fy * 4 + o.q; deals.push(o);
+    });
+  }
+  return { kind: "capital", fileName, parsedAt: new Date().toISOString(), rows: out, deals, warnings };
 }
 // ---------- quarter (annualized), identical to the workbook's Calc tab ----------
 export function buildCapital(data) {
@@ -256,5 +272,7 @@ export function buildCapital(data) {
     }
     return f;
   }
-  return { tickers, names, periods, quarter, ttm, ytd, flags, by, bvq, bvTtm, bvYtd, bvCum, firstP };
+  const deals = data.deals || [];
+  const hasAcq = deals.length > 0 || data.rows.some((r) => isNum(r.acq_cash) || isNum(r.acq_sh));
+  return { tickers, names, periods, quarter, ttm, ytd, flags, by, bvq, bvTtm, bvYtd, bvCum, firstP, deals, hasAcq };
 }
