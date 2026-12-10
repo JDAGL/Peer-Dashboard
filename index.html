@@ -170,6 +170,7 @@
   <nav id="tabs">
     <button data-tab="dash" class="on">Summary Results</button>
     <button data-tab="charts">Charts</button>
+    <button data-tab="univ">P&amp;C Universe</button>
     <button data-tab="uw">Underwriting Detail</button>
     <button data-tab="reserving">Reserving Detail</button>
     <button data-tab="capstr">Capital</button>
@@ -222,6 +223,16 @@
       <select id="cAdd"></select>
     </div>
     <div id="vizArea"></div>
+  </section>
+
+  <section id="univ" class="hidden">
+    <p class="sub" id="univInfo"></p>
+    <div class="controls">
+      <div class="toggle" id="nVT"></div>
+      <label>Fiscal year <select id="nFy"></select></label>
+      <label id="nQWrap">Quarter <select id="nQ"></select></label>
+    </div>
+    <div id="univArea"></div>
   </section>
 
   <section id="uw" class="hidden">
@@ -309,6 +320,7 @@ import { renderCapital } from "./capital_page.js";
 import { renderCapitalStructure } from "./capital_structure.js";
 import { renderCharts, SERIES_COLORS } from "./charts.js";
 import { renderUnderwriting } from "./underwriting.js";
+import { renderUniverse } from "./universe.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -325,6 +337,7 @@ const state = { data: null, meta: null, isEditor: false, self: "", view: { type:
   cap: null, capMeta: null, cst: { view: "q", asOf: null, cohort: "all", company: null, sort: null },
   sst: { asOf: null, cohort: "all", company: null, sort: null },
   ust: { cohort: "all", company: null, sort: null, tsort: null },
+  nst: { basis: "wtd", metric: "cr", show: "level", group: "all" },
   res: null, resMeta: null, rst: { measure: "pct", sort: "name", pick: null, cohort: "all", asOf: null } };
 try { const c = JSON.parse(localStorage.getItem("chartOpts") || "null"); if (c) Object.assign(state.charts, c); } catch {}
 try { const v = JSON.parse(localStorage.getItem("dashView") || "null"); if (v) state.view = v; } catch {}
@@ -375,7 +388,7 @@ async function loadData() {
   const years = [...new Set(state.data.periods.map((p) => p.fy))];
   if (!years.includes(state.view.fy)) Object.assign(state.view, latestPeriod(state.data));
   $("noData").classList.add("hidden"); $("dashBody").classList.remove("hidden");
-  renderControls(); render(); if (state.tab === "charts") renderChartsTab(); if (state.tab === "reserving") renderReservingTab(); if (state.tab === "uw") renderUwTab();
+  renderControls(); render(); if (state.tab === "charts") renderChartsTab(); if (state.tab === "reserving") renderReservingTab(); if (state.tab === "uw") renderUwTab(); if (state.tab === "univ") renderUnivTab();
 }
 
 async function loadHistory() {
@@ -551,6 +564,27 @@ $("uQ").addEventListener("change", (e) => { state.view.q = +e.target.value; rend
 $("uCohort").addEventListener("change", (e) => { state.ust.cohort = e.target.value; renderUwTab(); });
 window.addEventListener("resize", () => { clearTimeout(window.__ut); window.__ut = setTimeout(() => { if (state.tab === "uw") renderUwTab(); }, 250); });
 
+// ---------- P&C Universe (tracker data, shared period control) ----------
+try { const u = JSON.parse(localStorage.getItem("univOpts") || "null"); if (u) Object.assign(state.nst, u); } catch {}
+function renderUnivTab() {
+  if (!state.data) { $("univInfo").textContent = "No tracker data yet. Use Upload data to load the P&C Peer Financials Tracker."; $("univArea").replaceChildren(); return; }
+  $("univInfo").textContent = $("dataInfo").textContent;
+  const v = state.view;
+  $("nVT").innerHTML = VIEW_TYPES.map((t) => `<button data-t="${t}" class="${t === v.type ? "on" : ""}">${t}</button>`).join("");
+  const years = [...new Set(state.data.periods.map((p) => p.fy))].filter((y) => state.data.companies.some((c) => state.data.periods.some((p, i) => p.fy === y && typeof c.m.cr?.[i] === "number")));
+  $("nFy").innerHTML = years.map((y) => `<option ${y === v.fy ? "selected" : ""}>${y}</option>`).join("");
+  $("nQ").innerHTML = [1, 2, 3, 4].map((q) => `<option value="${q}" ${q === v.q ? "selected" : ""}>Q${q}</option>`).join("");
+  $("nQWrap").classList.toggle("hidden", v.type === "Annual");
+  try { localStorage.setItem("dashView", JSON.stringify(v)); localStorage.setItem("univOpts", JSON.stringify(state.nst)); } catch {}
+  const y = window.scrollY;
+  renderUniverse($("univArea"), state.data, v, state.nst, () => renderUnivTab(), state.self);
+  window.scrollTo(0, y);
+}
+$("nVT").addEventListener("click", (e) => { const t = e.target.dataset.t; if (!t) return; state.view.type = t; renderUnivTab(); });
+$("nFy").addEventListener("change", (e) => { state.view.fy = +e.target.value; renderUnivTab(); });
+$("nQ").addEventListener("change", (e) => { state.view.q = +e.target.value; renderUnivTab(); });
+window.addEventListener("resize", () => { clearTimeout(window.__nt); window.__nt = setTimeout(() => { if (state.tab === "univ") renderUnivTab(); }, 250); });
+
 // ---------- Reserving Detail ----------
 try { const r = JSON.parse(localStorage.getItem("resOpts") || "null"); if (r) Object.assign(state.rst, r); } catch {}
 function renderReservingTab() {
@@ -685,12 +719,13 @@ $("tabs").addEventListener("click", (e) => {
   const t = e.target.dataset.tab; if (!t) return;
   state.tab = t;
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
-  ["dash", "charts", "uw", "reserving", "capstr", "capital", "upload"].forEach((id) => $(id).classList.toggle("hidden", t !== id));
+  ["dash", "charts", "univ", "uw", "reserving", "capstr", "capital", "upload"].forEach((id) => $(id).classList.toggle("hidden", t !== id));
   if (t === "dash" && state.data) { renderControls(); render(); }
   if (t === "charts" && state.data) renderChartsTab();
   if (t === "capital") renderCapitalTab();
   if (t === "capstr") renderCapStrTab();
   if (t === "uw") renderUwTab();
+  if (t === "univ") renderUnivTab();
   if (t === "upload") loadHistory();
   if (t === "reserving") renderReservingTab();
 });
