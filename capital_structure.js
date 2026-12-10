@@ -1,5 +1,6 @@
 // Capital tab: capital structure (debt, preferred, common equity), tangible equity and AOCI,
-// per-share book values, the book value build, and one company's capital over time.
+// per-share book values, capital deployment (dividends, buybacks, debt, issuance), the book value build,
+// and one company's capital over time.
 // Reads the same capital workbook as the Returns tab (buildCapital in capital.js).
 import { showTip, hideTip, el, text, niceTicks, scale, legend } from "./charts.js";
 import { COHORTS } from "./reserves_summary.js";
@@ -266,7 +267,164 @@ export function renderCapitalStructure(container, cap, st, onState) {
     container.append(card);
   }
 
-  // ---------- 5. book value build (moved from the Returns tab) ----------
+  // ---------- 5. capital deployment (flows over the selected period) ----------
+  {
+    // Window for the shared view type, ending at the selected quarter (half-year reporters fall back to their latest half).
+    const startOf = (e) => (per === "q" ? e : per === "ttm" ? e - 3 : Math.floor((e - 1) / 4) * 4 + 1);
+    const balAt = (t, p) => { for (const d of [0, 1]) { const r = cap.by[`${t}|${p - d}`]; if (r && isNum(r.ce)) return r; } return null; };
+    function flows(t, e) {
+      const s = startOf(e), open = balAt(t, s - 1);
+      if (!open) return null;
+      const win = []; for (let p = s; p <= e; p++) { const r = cap.by[`${t}|${p}`]; if (r && isNum(r.qc) && isNum(r.ce)) win.push(r); }
+      if (!win.length || win[win.length - 1].pidx !== e || win.reduce((a, r) => a + r.qc, 0) !== e - s + 1) return null;
+      const last = win[win.length - 1];
+      const sumReq = (k) => (win.every((r) => isNum(r[k])) ? win.reduce((a, r) => a + r[k], 0) : null);
+      const oi = sumReq("opinc"), ni = sumReq("ni"), dv = sumReq("cdiv"), bb = sumReq("buyb");
+      if (!isNum(dv) || !isNum(bb) || !isNum(ni)) return null;
+      const base = isNum(oi) ? oi : ni, niBase = !isNum(oi);
+      const dce = last.ce - open.ce, daoci = isNum(last.aoci) && isNum(open.aoci) ? last.aoci - open.aoci : 0;
+      const iss = dce - ni - daoci + dv + bb;                       // net share issuance, stock compensation and other equity changes (book value build residual)
+      const dDebt = isNum(last.debt) && isNum(open.debt) ? last.debt - open.debt : null;
+      const dPref = N0(last.pref) - N0(open.pref);
+      const avgCe = (open.ce + last.ce) / 2;
+      const lev = (r) => (isNum(r.debt) ? div(r.debt + N0(r.pref), r.debt + N0(r.pref) + r.ce) : null);
+      const yAgo = balAt(t, e - 4);
+      return { base, niBase, dv, bb, ret: dv + bb, debtUse: isNum(dDebt) ? -dDebt - dPref : null, iss, dDebt, dPref,
+        kept: isNum(dDebt) ? base - dv - bb + dDebt + dPref + iss : null, avgCe,
+        dLev: isNum(lev(last)) && isNum(lev(open)) ? lev(last) - lev(open) : null,
+        shChg: yAgo && isNum(yAgo.shares) && isNum(last.shares) && yAgo.shares ? last.shares / yAgo.shares - 1 : null, endP: e };
+    }
+    const flowAt = (t) => { let f = flows(t, asOf), lg = null; if (!f && cap.by[`${t}|${asOf - 1}`]?.qc === 2) { f = flows(t, asOf - 1); if (f) lg = `${(asOf - 1) % 4 === 2 ? "H1" : "H2"} ${String(fyOf(asOf - 1)).slice(2)}`; } return f ? { ...f, lag: lg } : null; };
+    const basis = st.depBasis || "oi";
+    const perLab = per === "q" ? `${plabel(asOf)} (quarter)` : per === "ttm" ? `TTM to ${plabel(asOf)}` : per === "fy" ? `FY ${fyOf(asOf)}` : `YTD ${plabel(asOf)}`;
+    const den = (f) => (basis === "oi" ? (f.base > 0 ? f.base : null) : f.avgCe);
+    const R = (f, v) => (isNum(v) && isNum(den(f)) ? v / den(f) : null);
+    const DSEG = [
+      { k: "dv", label: "Dividends (incl. special)", color: "#2a78d6", v: (f) => f.dv },
+      { k: "bb", label: "Buybacks", color: "#1baf7a", v: (f) => f.bb },
+      { k: "debt", label: "Debt and preferred repaid (+) or raised (−)", color: "#eb6834", v: (f) => f.debtUse },
+      { k: "iss", label: "Net share issuance and other (−)", color: "#e87ba4", v: (f) => -f.iss },
+      { k: "kept", label: "Retained or deployed (incl. acquisitions)", color: "#b4b2a9", v: (f) => f.kept },
+    ];
+    const DSORTS = [
+      { k: "ret", label: "Total returned: dividends + buybacks (highest first)", short: "Returned", v: (f) => R(f, f.ret) },
+      { k: "dv", label: "Dividends (highest first)", short: "Dividends", v: (f) => R(f, f.dv) },
+      { k: "bb", label: "Buybacks (highest first)", short: "Buybacks", v: (f) => R(f, f.bb) },
+      { k: "debt", label: "Debt repaid (most repaid first)", short: "Debt repaid (+)", v: (f) => R(f, f.debtUse) },
+      { k: "kept", label: "Retained or deployed (highest first)", short: "Retained/deployed", v: (f) => R(f, f.kept) },
+      { k: "sh", label: "Share count change YoY (largest fall first)", short: "Shares YoY", v: (f) => -N0(f.shChg) },
+      { k: "name", label: "Company name", short: "Returned", v: (f) => R(f, f.ret) },
+    ];
+    const ds = DSORTS.find((x) => x.k === st.depSort) || DSORTS[0];
+    const card = h("div", "viz-card"); card.id = "capDeploy";
+    const head = h("div", "trend-head"); head.append(h("h3", null, `Capital deployment · ${perLab}`));
+    const tg = h("div", "toggle"); [["oi", "% of operating income"], ["eq", "% of average equity"]].forEach(([v, l]) => { const b = h("button", v === basis ? "on" : "", l); b.addEventListener("click", () => { st.depBasis = v; onState(); }); tg.append(b); });
+    const sl = h("label", "muted", "Sort by "), sel = h("select"); DSORTS.forEach((x) => { const o = h("option", null, x.label); o.value = x.k; if (x.k === ds.k) o.selected = true; sel.append(o); });
+    sel.addEventListener("change", () => { st.depSort = sel.value; onState(); }); sl.append(sel); head.append(tg, sl); card.append(head);
+    card.append(h("p", "viz-sub", basis === "oi"
+      ? "Uses of operating income: the share of operating income over the period paid as dividends, spent on buybacks, used to repay debt and preferred (or added by borrowing, left of zero), offset by share issuance (left of zero), and retained or deployed. Uses to the right minus funding to the left = 100%. ‡ = net income used where no operating measure is published. Click a company for its trend."
+      : "Capital deployment relative to book: the same amounts as % of average common equity over the period (not annualized). Uses to the right minus funding to the left = operating income ÷ average equity. ‡ = net income used where no operating measure is published. Click a company for its trend."));
+    const fl = tickers.map((t) => ({ t, f: flowAt(t) })).filter((r) => r.f);
+    const flag = Object.fromEntries(fl.map((r) => [r.t, (r.f.lag ? ` (${r.f.lag})` : "") + (r.f.niBase ? " ‡" : "")]));
+    const dnm = (t) => (cap.names[t] || (t === SELF ? "Ascot Group" : t)) + (flag[t] || "");
+    const shown = fl.filter((r) => isNum(den(r.f)) && isNum(r.f.kept));
+    const list = [...shown].sort((a, b) => {
+      if ((b.t === SELF) - (a.t === SELF)) return (b.t === SELF) - (a.t === SELF);
+      if (ds.k === "name") return dnm(a.t).localeCompare(dnm(b.t));
+      const x = ds.v(a.f), y = ds.v(b.f); if (!isNum(x)) return isNum(y) ? 1 : 0; if (!isNum(y)) return -1; return y - x;
+    });
+    if (list.length) {
+      const W = Math.max(card.clientWidth || 1100, 760) - 40, rowH = 26, left = 230, right = 120, top = 22, H = top + list.length * rowH + 28;
+      let lo = 0, hi = 1;
+      list.forEach(({ f }) => { let p = 0, n = 0; DSEG.forEach((c) => { const v = R(f, c.v(f)); if (isNum(v)) { if (v > 0) p += v; else n += v; } }); hi = Math.max(hi, p); lo = Math.min(lo, n); });
+      if (basis === "eq") hi = Math.max(0.05, ...list.map(({ f }) => { let p = 0; DSEG.forEach((c) => { const v = R(f, c.v(f)); if (isNum(v) && v > 0) p += v; }); return p; }));
+      // keep a few small-earnings outliers from squashing everyone else: clip the axis and mark clipped bars with an arrow
+      const CLIP = basis === "oi" ? [-1.5, 2.5] : [-0.5, 0.75]; lo = Math.max(lo, CLIP[0]); hi = Math.min(hi, CLIP[1]);
+      const ticks = niceTicks(lo, hi, 7), x0 = scale(ticks[0], ticks[ticks.length - 1], left, W - right), xmin = ticks[0], xmax = ticks[ticks.length - 1];
+      const x = (v) => x0(Math.max(xmin, Math.min(xmax, v)));
+      const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Capital deployment" });
+      ticks.forEach((t) => { el("line", { x1: x(t), x2: x(t), y1: top - 4, y2: H - 24, stroke: t === 0 ? INK.axis : INK.grid }, svg); text(svg, x(t), H - 8, pct(t, 0), { "text-anchor": "middle", fill: INK.muted, "font-size": 11 }); });
+      if (basis === "oi") el("line", { x1: x(1), x2: x(1), y1: top - 8, y2: H - 24, stroke: INK.primary, opacity: 0.45 }, svg);
+      text(svg, W - right + 8, top - 8, ds.short, { fill: INK.muted, "font-size": 11 });
+      list.forEach(({ t, f }, i) => {
+        const y = top + i * rowH, bh = 16, yb = y + (rowH - bh) / 2, g = el("g", { class: "viz-hit" }, svg);
+        el("rect", { x: 0, y, width: W, height: rowH, fill: t === SELF ? "#fdeaf4" : "transparent" }, g);
+        text(g, left - 10, y + rowH / 2 + 4, dnm(t), { "text-anchor": "end", fill: t === SELF ? INK.primary : INK.secondary, "font-weight": t === SELF ? 700 : 400 });
+        let pos = 0, neg = 0;
+        DSEG.forEach((c) => { const v = R(f, c.v(f)); if (!isNum(v) || v === 0) return; const a = v > 0 ? pos : neg, b = a + v; if (v > 0) pos = b; else neg = b;
+          el("rect", { x: Math.min(x(a), x(b)), y: yb, width: Math.max(1, Math.abs(x(b) - x(a)) - 1), height: bh, fill: c.color, rx: 1.5 }, g); });
+        if (pos > xmax) text(g, x(xmax) - 11, y + rowH / 2 + 4, "»", { fill: "#fff", "font-weight": 700 });
+        if (neg < xmin) text(g, x(xmin) + 3, y + rowH / 2 + 4, "«", { fill: "#fff", "font-weight": 700 });
+        el("circle", { cx: x(R(f, f.ret)), cy: y + rowH / 2, r: 3.5, fill: INK.primary, stroke: "#fff", "stroke-width": 1.5 }, g);
+        text(g, W - right + 8, y + rowH / 2 + 4, ds.k === "sh" ? pct(f.shChg) : pct(ds.v(f)), { "font-size": 11.5, fill: INK.primary, "font-weight": 600, class: "num" });
+        g.addEventListener("pointermove", (e) => showTip(e, [
+          ...DSEG.map((c) => ({ value: `${pct(R(f, c.v(f)))} · $${usd(c.v(f))}m`, label: c.label, color: c.color })),
+          { value: `${pct(R(f, f.ret))} · $${usd(f.ret)}m`, label: "Total returned (dot)" },
+          { value: `$${usd(f.base)}m`, label: f.niBase ? "Net income (no operating measure)" : "Operating income" },
+          { value: pct(f.shChg), label: "Share count change, year on year" },
+          { value: isNum(f.dLev) ? `${(f.dLev * 100).toFixed(1)} pts` : "–", label: "Change in (debt + preferred) ÷ capital" },
+        ], `${dnm(t)} · ${perLab}`));
+        g.addEventListener("pointerleave", hideTip);
+        g.addEventListener("click", () => goTrend(t));
+      });
+      card.append(svg);
+      legend(card, [...DSEG.map((c) => ({ label: c.label, color: c.color, kind: "rect" })), { label: "Total returned (dividends + buybacks)", color: INK.primary, kind: "dot" }]);
+    } else card.append(h("p", "viz-empty", `No capital deployment figures for ${perLab}.`));
+    const nm2 = (r) => dnm(r.t);
+    const off = fl.filter((r) => !shown.includes(r)).map((r) => nm2(r) + (basis === "oi" && !(r.f.base > 0) ? " (operating income zero or negative: not meaningful as %)" : " (debt not entered)"));
+    const miss = tickers.filter((t) => !fl.some((r) => r.t === t)).map((t) => cap.names[t] || (t === SELF ? "Ascot Group" : t));
+    if (off.length || miss.length) card.append(h("p", "viz-note", `Not shown: ${[...off, ...miss].join(", ")}.`));
+
+    // table
+    const tRows = fl.map((r) => ({ t: r.t, m: r.f }));
+    if (!tRows.some((r) => r.t === SELF)) tRows.unshift({ t: SELF, m: {}, ph: true });
+    const rr = (k) => (m) => (m && isNum(m.avgCe) ? R(m, m[k]) : null);
+    const ptsF = (v) => (!isNum(v) ? "–" : `${v < 0 ? "(" : ""}${Math.abs(v * 100).toFixed(1)}${v < 0 ? ")" : ""}`);
+    const tbl = table("dep", [
+      { l: basis === "oi" ? "% of operating income" : "% of average equity", cols: [
+        { k: "dv", l: "Dividends", v: rr("dv"), f: pct, med: true },
+        { k: "bb", l: "Buybacks", v: rr("bb"), f: pct, med: true },
+        { k: "ret", l: "= Returned", v: rr("ret"), f: pct, med: true, total: true },
+        { k: "debtUse", l: "Debt repaid (+) / raised (−)", v: rr("debtUse"), f: pct, med: true },
+        { k: "iss", l: "Net issuance and other (adds capital)", v: (m) => (m && isNum(m.iss) ? R(m, m.iss) : null), f: pct, med: true },
+        { k: "kept", l: "Retained or deployed", v: rr("kept"), f: pct, med: true },
+      ] },
+      { l: "$m", cols: [
+        { k: "ret$", l: "Returned", v: (m) => m?.ret, f: usd },
+        { k: "dDebt", l: "Change in debt", v: (m) => m?.dDebt, f: usd },
+      ] },
+      { l: "Balance sheet", cols: [
+        { k: "shChg", l: "Share count YoY", v: (m) => m?.shChg, f: pct, med: true },
+        { k: "dLev", l: "Δ (debt + pref) ÷ capital (pts)", v: (m) => m?.dLev, f: ptsF, med: true },
+      ] },
+    ], tRows, (m) => (m && isNum(m.avgCe) ? R(m, m.ret) : null));
+    card.append(tbl);
+    card.append(h("p", "viz-note", "Dividends are common dividends declared (including specials) and buybacks are share repurchases, both summed over the period. Debt and preferred repaid or raised = change in period-end total debt and preferred equity, so a refinancing shows as no change and foreign-exchange moves are included. Net share issuance and other = the residual of the book value build: shares issued, stock compensation and other equity changes (shown as a negative use, since it adds capital). Retained or deployed = what is left: capital kept to grow book value or spent on acquisitions and other investment; acquisitions are not separated in this version. Share count YoY = period-end shares outstanding against a year earlier. % of operating income is shown only where operating income is positive. Bars beyond the axis are cut off and marked » or «; the table has the full figures."));
+    container.append(card);
+
+    // heat map: total returned (TTM) as % of average equity, by quarter
+    {
+      const hc = h("div", "viz-card");
+      hc.append(h("h3", null, "Capital returned by quarter · dividends + buybacks, TTM, % of average equity"), h("p", "viz-sub", "Each cell is the trailing twelve months to that quarter-end (half-years for London). Darker = more returned. Blank = not enough data; blanks are never counted as zero."));
+      const ps = cap.periods.filter((p) => p <= asOf && p >= cap.firstP + 4);
+      const ttmRet = (t, e) => { const s = e - 3, open = balAt(t, s - 1); if (!open) return null; let dv = 0, bb = 0, qn = 0, last = null;
+        for (let p = s; p <= e; p++) { const r = cap.by[`${t}|${p}`]; if (r && isNum(r.qc) && isNum(r.ce)) { if (!isNum(r.cdiv) || !isNum(r.buyb)) return null; dv += r.cdiv; bb += r.buyb; qn += r.qc; last = r; } }
+        if (!last || last.pidx !== e || qn !== 4) return null; return (dv + bb) / ((open.ce + last.ce) / 2); };
+      const hrows = tickers.map((t) => ({ t, v: ps.map((p) => ttmRet(t, p)) })).filter((r) => r.v.some(isNum));
+      hrows.sort((a, b) => (b.t === SELF) - (a.t === SELF) || N0(b.v[b.v.length - 1] ?? b.v[b.v.length - 2]) - N0(a.v[a.v.length - 1] ?? a.v[a.v.length - 2]));
+      const allv = hrows.flatMap((r) => r.v).filter(isNum).sort((a, b) => a - b), top = allv.length ? allv[Math.floor(allv.length * 0.95)] : 0.1;
+      const shade = (v) => { const k = Math.max(0, Math.min(1, v / (top || 0.1))); const c0 = [239, 244, 252], c1 = [21, 64, 140]; return `rgb(${c0.map((a, i) => Math.round(a + (c1[i] - a) * k)).join(",")})`; };
+      const tb = h("table", "heat"), tr0 = h("tr"); tr0.append(h("th", "heat-co", "Company")); ps.forEach((p) => tr0.append(h("th", null, plabel(p)))); const th = h("thead"); th.append(tr0); tb.append(th);
+      const bd = h("tbody");
+      hrows.forEach((r) => { const tr = h("tr"); const c = h("td", "heat-co"); c.append(h("span", null, cap.names[r.t] || r.t), h("span", "tk", r.t)); tr.append(c);
+        r.v.forEach((v) => { const td = h("td", "heat-cell" + (isNum(v) ? "" : " na"), isNum(v) ? (v * 100).toFixed(1) : ""); if (isNum(v)) { td.style.background = shade(v); td.style.color = v / (top || 0.1) > 0.55 ? "#fff" : "#0b0b0b"; td.style.cursor = "default"; } tr.append(td); }); bd.append(tr); });
+      tb.append(bd); const wrap = h("div", "heat-wrap"); wrap.append(tb); hc.append(wrap);
+      if (!hrows.some((r) => r.t === SELF)) hc.append(h("p", "viz-note", "Ascot Group: no capital data yet."));
+      container.append(hc);
+    }
+  }
+
+  // ---------- 6. book value build (moved from the Returns tab) ----------
   {
     const bv = (st.bv = st.bv || { basis: "bv" }); if (bv.per && bv.per !== "cum") delete bv.per;
     const tang = bv.basis === "tbv";
@@ -354,7 +512,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
     container.append(card);
   }
 
-  // ---------- 6. company trend: capital over time ----------
+  // ---------- 7. company trend: capital over time ----------
   {
     const t = st.company && cap.tickers.includes(st.company) ? st.company : (cap.tickers.includes(SELF) && cap.periods.some((p) => balanceAt(cap, SELF, p)) ? SELF : rows[0]?.t);
     const card = h("div", "viz-card"); card.id = "csTrend";
