@@ -25,7 +25,7 @@ const HALF = new Set(["BEZ", "HSX", "LRE", "CRE"]);
 export const UNIVERSE = { key: "all", label: "Aggregate P&C universe", tickers: COHORTS.flatMap((c) => c.tickers) };
 const GROUPS = [UNIVERSE, ...COHORTS];
 const GCOL = { all: INK.primary, lc: "#2a78d6", es: "#eb6834", bm: "#1baf7a", ld: "#eda100" };
-const ASCOT_COL = "#c2185b";
+const ASCOT_COL = "#272169";
 
 // better: -1 lower is better, 1 higher is better, 0 neutral (growth).
 export const MET = [

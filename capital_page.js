@@ -167,7 +167,7 @@ export function renderCapital(container, cap, st, onState) {
     if (isNum(medOroe)) { el("line", { x1: x(medOroe), x2: x(medOroe), y1: top - 8, y2: H - 24, stroke: INK.secondary, "stroke-width": 1.5, "stroke-dasharray": "4 3" }, svg); text(svg, x(medOroe), top - 10, `Median ${pct(medOroe)}`, { "text-anchor": "middle", fill: INK.secondary, "font-size": 11 }); }
     list.forEach(({ t, m }, i) => {
       const y = top + i * rowH, bh = 16, yb = y + (rowH - bh) / 2, g = el("g", { class: "viz-hit" }, svg);
-      el("rect", { x: 0, y, width: W, height: rowH, fill: t === SELF ? "#fdeaf4" : "transparent" }, g);
+      el("rect", { x: 0, y, width: W, height: rowH, fill: t === SELF ? "#e8f3fc" : "transparent" }, g);
       text(g, left - 10, y + rowH / 2 + 4, nm(t), { "text-anchor": "end", fill: t === SELF ? INK.primary : INK.secondary, "font-weight": t === SELF ? 700 : 400 });
       let pos = 0, neg = 0;
       COMP.forEach((c) => { const v = m[c.k]; if (!isNum(v) || v === 0) return; const a = v > 0 ? pos : neg, b = a + v; if (v > 0) pos = b; else neg = b;
@@ -217,7 +217,7 @@ export function renderCapital(container, cap, st, onState) {
       el("line", { x1: L, x2: W - R, y1: y(my), y2: y(my), stroke: INK.secondary, "stroke-width": 1.2, "stroke-dasharray": "4 3" }, svg);
       const placed = [];
       [...pts].sort((a, b) => (a.t === SELF) - (b.t === SELF)).forEach((p) => {
-        const c = COHORTS.find((k) => k.tickers.includes(p.t)), col = p.t === SELF ? "#e0007a" : COHORT_COLOR[c?.key] || INK.muted;
+        const c = COHORTS.find((k) => k.tickers.includes(p.t)), col = p.t === SELF ? "#272169" : COHORT_COLOR[c?.key] || INK.muted;
         const cx = x(p.m.inv_lev), cy = y(p.m.op_lev);
         el("circle", { cx, cy, r: p.t === SELF ? 7 : 5.5, fill: col, stroke: "#fff", "stroke-width": 2 }, svg);
         const w = p.t.length * 7;
@@ -230,7 +230,7 @@ export function renderCapital(container, cap, st, onState) {
         showTip(e, [{ value: x2(best.m.inv_lev), label: "Investment leverage" }, { value: x2(best.m.op_lev), label: "Underwriting leverage" }, { value: pct(best.m.std_oroe), label: "Operating ROE" }, ...(COMPANY_NOTES[best.t] ? [{ value: "", label: COMPANY_NOTES[best.t] }] : [])], nm(best.t)); });
       hit.addEventListener("pointerleave", hideTip);
       card.append(svg);
-      legend(card, [...COHORTS.map((c) => ({ label: c.label, color: COHORT_COLOR[c.key], kind: "dot" })), { label: "Ascot", color: "#e0007a", kind: "dot" }, { label: "Medians", color: INK.secondary }]);
+      legend(card, [...COHORTS.map((c) => ({ label: c.label, color: COHORT_COLOR[c.key], kind: "dot" })), { label: "Ascot", color: "#272169", kind: "dot" }, { label: "Medians", color: INK.secondary }]);
     } else card.append(h("p", "viz-empty", "Not enough companies with leverage data for this period."));
     container.append(card);
   }

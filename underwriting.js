@@ -127,7 +127,7 @@ export function renderUnderwriting(container, data, view, st, onState, self) {
       text(svg, W - right + 8, top - 8, srt.short, { fill: INK.muted, "font-size": 11 });
       list.forEach((r, i) => {
         const { t, m } = r, y = top + i * rowH, bh = 16, yb = y + (rowH - bh) / 2, g = el("g", { class: "viz-hit" }, svg);
-        el("rect", { x: 0, y, width: W, height: rowH, fill: t === self ? "#fdeaf4" : "transparent" }, g);
+        el("rect", { x: 0, y, width: W, height: rowH, fill: t === self ? "#e8f3fc" : "transparent" }, g);
         text(g, left - 10, y + rowH / 2 + 4, nm(r), { "text-anchor": "end", fill: t === self ? INK.primary : INK.secondary, "font-weight": t === self ? 700 : 400 });
         let pos = 0, neg = 0;
         ORDER.forEach((k) => { const v = m.seg[k]; if (!isNum(v) || v === 0) return; const a = v > 0 ? pos : neg, b = a + v; if (v > 0) pos = b; else neg = b;

@@ -158,7 +158,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
       text(svg, W - right + 8, top - 8, srt.short, { fill: INK.muted, "font-size": 11 });
       list.forEach(({ t, m }, i) => {
         const y = top + i * rowH, bh = 16, yb = y + (rowH - bh) / 2, g = el("g", { class: "viz-hit" }, svg);
-        el("rect", { x: 0, y, width: W, height: rowH, fill: t === SELF ? "#fdeaf4" : "transparent" }, g);
+        el("rect", { x: 0, y, width: W, height: rowH, fill: t === SELF ? "#e8f3fc" : "transparent" }, g);
         text(g, left - 10, y + rowH / 2 + 4, nm(t), { "text-anchor": "end", fill: t === SELF ? INK.primary : INK.secondary, "font-weight": t === SELF ? 700 : 400 });
         let pos = 0, neg = 0;
         SEG.forEach((c) => { const v = seg(m, c.k) / m.capital; if (!v) return; const a = v > 0 ? pos : neg, b = a + v; if (v > 0) pos = b; else neg = b;
@@ -351,7 +351,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
       text(svg, W - right + 8, top - 8, ds.short, { fill: INK.muted, "font-size": 11 });
       list.forEach(({ t, f }, i) => {
         const y = top + i * rowH, bh = 16, yb = y + (rowH - bh) / 2, g = el("g", { class: "viz-hit" }, svg);
-        el("rect", { x: 0, y, width: W, height: rowH, fill: t === SELF ? "#fdeaf4" : "transparent" }, g);
+        el("rect", { x: 0, y, width: W, height: rowH, fill: t === SELF ? "#e8f3fc" : "transparent" }, g);
         text(g, left - 10, y + rowH / 2 + 4, dnm(t), { "text-anchor": "end", fill: t === SELF ? INK.primary : INK.secondary, "font-weight": t === SELF ? 700 : 400 });
         let pos = 0, neg = 0;
         DSEG.forEach((c) => { const v = R(f, c.v(f)); if (!isNum(v) || v === 0) return; const a = v > 0 ? pos : neg, b = a + v; if (v > 0) pos = b; else neg = b;
@@ -484,7 +484,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
       text(svg, W - right + 8, top - 8, tang ? "TBV growth · per share" : "Equity growth · per share", { fill: INK.muted, "font-size": 11 });
       list.forEach(({ t, m }, i) => {
         const y = top + i * rowH, bh = 16, yb = y + (rowH - bh) / 2, g = el("g", { class: "viz-hit" }, svg);
-        el("rect", { x: 0, y, width: W, height: rowH, fill: t === SELF ? "#fdeaf4" : "transparent" }, g);
+        el("rect", { x: 0, y, width: W, height: rowH, fill: t === SELF ? "#e8f3fc" : "transparent" }, g);
         text(g, left - 10, y + rowH / 2 + 4, bnm(t), { "text-anchor": "end", fill: t === SELF ? INK.primary : INK.secondary, "font-weight": t === SELF ? 700 : 400 });
         let pos = 0, neg = 0;
         BC.forEach((c) => { const v = comp(m, c.k); if (!isNum(v) || v === 0) return; const a = v > 0 ? pos : neg, b = a + v; if (v > 0) pos = b; else neg = b;
