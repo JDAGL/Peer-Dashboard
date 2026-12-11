@@ -414,19 +414,66 @@ async function loadHistory() {
   $("history").innerHTML = (data || []).map((r) => `<tr><td>${esc(when(r.uploaded_at))}</td><td>${r.kind === "reserves" ? "Reserves" : r.kind === "capital" ? "Capital" : "Tracker"}</td><td>${esc(r.file_name)}</td><td>${esc(r.uploaded_by_email)}</td></tr>`).join("") || `<tr><td colspan="4">None yet</td></tr>`;
 }
 
+// ---------- Period choices: only offer periods with enough data ----------
+// A quarter "has data" when at least half as many companies report it as in the best-covered quarter.
+// A view end is offered only when every quarter it needs is there (TTM: four quarters; YTD: Q1 to the quarter;
+// Annual: Q1 to Q4; capital views also need the quarter before, for opening equity).
+const PIX = (fy, q) => fy * 4 + q, FYOF = (p) => Math.floor((p - 1) / 4), QOF = (p) => p - FYOF(p) * 4;
+function availFromCounts(counts) {
+  const mx = Math.max(0, ...counts.values()), out = new Set();
+  counts.forEach((n, p) => { if (n >= Math.max(2, mx * 0.5)) out.add(p); });
+  return out;
+}
+const _trAvail = new WeakMap();
+function trackerAvail(data) {
+  if (_trAvail.has(data)) return _trAvail.get(data);
+  const counts = new Map();
+  data.periods.forEach((p, i) => counts.set(PIX(p.fy, p.q), data.companies.filter((c) => typeof c.m.cr?.[i] === "number").length));
+  const a = availFromCounts(counts); _trAvail.set(data, a); return a;
+}
+const _capAvail = new WeakMap();
+function capitalAvail(raw) {
+  if (_capAvail.has(raw)) return _capAvail.get(raw);
+  const counts = new Map();
+  (raw.rows || []).forEach((r) => { if (typeof r.ce === "number") counts.set(r.pidx, (counts.get(r.pidx) || 0) + 1); });
+  const a = availFromCounts(counts); _capAvail.set(raw, a); return a;
+}
+function validEnds(avail, type, needOpen) {
+  return [...avail].sort((a, b) => a - b).filter((e) => {
+    const fy = FYOF(e), q = QOF(e);
+    if (type === "Annual" && q !== 4) return false;
+    let st = type === "Quarterly" ? e : type === "TTM" ? e - 3 : PIX(fy, 1);
+    if (needOpen) st -= 1;
+    for (let p = st; p <= e; p++) if (!avail.has(p)) return false;
+    return true;
+  });
+}
+// Snap a view {type, fy, q} onto an offered period; returns the offered list.
+function snapView(v, avail, needOpen) {
+  const ends = validEnds(avail, v.type, needOpen);
+  if (!ends.length) return ends;
+  const cur = PIX(v.fy, v.type === "Annual" ? 4 : v.q || 4);
+  if (!ends.includes(cur)) { const same = ends.filter((e) => FYOF(e) === v.fy); const e = (same.length ? same : ends)[(same.length ? same : ends).length - 1]; v.fy = FYOF(e); v.q = QOF(e); }
+  return ends;
+}
+function periodOptions(fyId, qId, v, ends) {
+  const years = [...new Set(ends.map(FYOF))];
+  $(fyId).innerHTML = years.map((y) => `<option ${y === v.fy ? "selected" : ""}>${y}</option>`).join("");
+  const qs = ends.filter((e) => FYOF(e) === v.fy).map(QOF);
+  $(qId).innerHTML = qs.map((q) => `<option value="${q}" ${q === v.q ? "selected" : ""}>Q${q}</option>`).join("");
+}
+
 // ---------- Dashboard ----------
 function renderControls() {
   const v = state.view;
   $("viewType").innerHTML = VIEW_TYPES.map((t) => `<button data-t="${t}" class="${t === v.type ? "on" : ""}">${t}</button>`).join("");
-  const years = [...new Set(state.data.periods.map((p) => p.fy))];
-  $("fy").innerHTML = years.map((y) => `<option ${y === v.fy ? "selected" : ""}>${y}</option>`).join("");
-  $("q").innerHTML = [1, 2, 3, 4].map((q) => `<option value="${q}" ${q === v.q ? "selected" : ""}>Q${q}</option>`).join("");
+  periodOptions("fy", "q", v, snapView(v, trackerAvail(state.data)));
   $("qWrap").classList.toggle("hidden", v.type === "Annual");
   document.querySelectorAll("#listing button").forEach((b) => b.classList.toggle("on", b.dataset.l === state.listing));
 }
 
 function render() {
-  const v = state.view;
+  const v = state.view; snapView(v, trackerAvail(state.data));
   try { localStorage.setItem("dashView", JSON.stringify(v)); } catch {}
   $("periodLabel").textContent = v.type === "Annual" ? `FY ${v.fy}` : `${v.type} — Q${v.q} ${v.fy}`;
   const res = compute(state.data, v);
@@ -480,7 +527,7 @@ function render() {
 }
 
 $("viewType").addEventListener("click", (e) => { const t = e.target.dataset.t; if (!t) return; state.view.type = t; renderControls(); render(); });
-$("fy").addEventListener("change", (e) => { state.view.fy = +e.target.value; render(); });
+$("fy").addEventListener("change", (e) => { state.view.fy = +e.target.value; renderControls(); render(); });
 $("q").addEventListener("change", (e) => { state.view.q = +e.target.value; render(); });
 $("head").addEventListener("click", (e) => {
   const k = e.target.closest("th")?.dataset.k; if (!k) return;
@@ -518,9 +565,7 @@ function renderChartsTab() {
   $("cMetricX").innerHTML = METRICS.filter((m) => m.key !== ch.metric).map((m) => opt(m, ch.metricX)).join("");
   if (ch.metricX === ch.metric) ch.metricX = $("cMetricX").value;
   $("cViewType").innerHTML = VIEW_TYPES.map((t) => `<button data-t="${t}" class="${t === v.type ? "on" : ""}">${t}</button>`).join("");
-  const years = [...new Set(state.data.periods.map((p) => p.fy))];
-  $("cFy").innerHTML = years.map((y) => `<option ${y === v.fy ? "selected" : ""}>${y}</option>`).join("");
-  $("cQ").innerHTML = [1, 2, 3, 4].map((q) => `<option value="${q}" ${q === v.q ? "selected" : ""}>Q${q}</option>`).join("");
+  periodOptions("cFy", "cQ", v, snapView(v, trackerAvail(state.data)));
   $("cQWrap").classList.toggle("hidden", v.type === "Annual");
   const names = Object.fromEntries(state.data.companies.map((c) => [c.ticker, c.name]));
   $("cPicks").replaceChildren(...ch.picks.map((t) => {
@@ -564,9 +609,7 @@ function renderUwTab(scrollToTrend) {
   $("uwInfo").textContent = $("dataInfo").textContent;
   const v = state.view, st = state.ust;
   $("uVT").innerHTML = VIEW_TYPES.map((t) => `<button data-t="${t}" class="${t === v.type ? "on" : ""}">${t}</button>`).join("");
-  const years = [...new Set(state.data.periods.map((p) => p.fy))].filter((y) => state.data.companies.some((c) => state.data.periods.some((p, i) => p.fy === y && typeof c.m.cr?.[i] === "number")));
-  $("uFy").innerHTML = years.map((y) => `<option ${y === v.fy ? "selected" : ""}>${y}</option>`).join("");
-  $("uQ").innerHTML = [1, 2, 3, 4].map((q) => `<option value="${q}" ${q === v.q ? "selected" : ""}>Q${q}</option>`).join("");
+  periodOptions("uFy", "uQ", v, snapView(v, trackerAvail(state.data)));
   $("uQWrap").classList.toggle("hidden", v.type === "Annual");
   $("uCohort").innerHTML = `<option value="all">All companies</option>` + COHORTS.map((c) => `<option value="${c.key}" ${c.key === st.cohort ? "selected" : ""}>${esc(c.label)}</option>`).join("");
   try { localStorage.setItem("dashView", JSON.stringify(v)); localStorage.setItem("uwOpts", JSON.stringify({ cohort: st.cohort })); } catch {}
@@ -588,9 +631,7 @@ function renderUnivTab() {
   $("univInfo").textContent = $("dataInfo").textContent;
   const v = state.view;
   $("nVT").innerHTML = VIEW_TYPES.map((t) => `<button data-t="${t}" class="${t === v.type ? "on" : ""}">${t}</button>`).join("");
-  const years = [...new Set(state.data.periods.map((p) => p.fy))].filter((y) => state.data.companies.some((c) => state.data.periods.some((p, i) => p.fy === y && typeof c.m.cr?.[i] === "number")));
-  $("nFy").innerHTML = years.map((y) => `<option ${y === v.fy ? "selected" : ""}>${y}</option>`).join("");
-  $("nQ").innerHTML = [1, 2, 3, 4].map((q) => `<option value="${q}" ${q === v.q ? "selected" : ""}>Q${q}</option>`).join("");
+  periodOptions("nFy", "nQ", v, snapView(v, trackerAvail(state.data)));
   $("nQWrap").classList.toggle("hidden", v.type === "Annual");
   try { localStorage.setItem("dashView", JSON.stringify(v)); localStorage.setItem("univOpts", JSON.stringify(state.nst)); } catch {}
   const y = window.scrollY;
@@ -637,17 +678,13 @@ try { const c = JSON.parse(localStorage.getItem("capStrOpts") || "null"); if (c)
 function capControls(ids, st) {
   const cap = buildCapital(state.cap);
   // same period control as Summary Results and Charts (shared selection), limited to the capital workbook's periods
-  const v = state.view, last = cap.periods[cap.periods.length - 1], firstQ = cap.periods[0];
-  const years = [...new Set(cap.periods.map((p) => Math.floor((p - 1) / 4)))];
-  const type = VIEW_TYPES.includes(v.type) ? v.type : "Quarterly";
-  const fy = years.includes(v.fy) ? v.fy : Math.floor((last - 1) / 4);
-  let asOf = type === "Annual" ? fy * 4 + 4 : fy * 4 + (v.q || 4);
-  asOf = Math.max(firstQ, Math.min(asOf, last));
+  const type = VIEW_TYPES.includes(state.view.type) ? state.view.type : "Quarterly";
+  const v = { type, fy: state.view.fy, q: state.view.q };   // local copy: the capital workbook may cover different periods from the tracker
+  const ends = snapView(v, capitalAvail(state.cap), true);
+  const asOf = ends.length ? PIX(v.fy, type === "Annual" ? 4 : v.q) : cap.periods[cap.periods.length - 1];
   st.asOf = asOf; st.per = { Quarterly: "q", YTD: "ytd", TTM: "ttm", Annual: "fy" }[type];
   $(ids.vt).innerHTML = VIEW_TYPES.map((t) => `<button data-t="${t}" class="${t === type ? "on" : ""}">${t}</button>`).join("");
-  $(ids.fy).innerHTML = years.map((y) => `<option ${y === fy ? "selected" : ""}>${y}</option>`).join("");
-  const eq = asOf - Math.floor((asOf - 1) / 4) * 4;
-  $(ids.q).innerHTML = [1, 2, 3, 4].map((q) => `<option value="${q}" ${q === eq ? "selected" : ""}>Q${q}</option>`).join("");
+  periodOptions(ids.fy, ids.q, v, ends);
   $(ids.qw).classList.toggle("hidden", type === "Annual");
   $(ids.coh).innerHTML = `<option value="all">All companies</option>` + COHORTS.map((c) => `<option value="${c.key}" ${c.key === st.cohort ? "selected" : ""}>${esc(c.label)}</option>`).join("");
   return cap;
