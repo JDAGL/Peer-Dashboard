@@ -1,6 +1,6 @@
 // P&C Universe tab: one figure per measure for the whole group of companies (the aggregate P&C universe)
 // and for each cohort, over time, so you can see whether things are improving, worsening, accelerating or slowing.
-// Built on the tracker engine (engine.js compute): each company's figure is exactly what Summary Results shows.
+// Built on the tracker engine (engine.js compute): each company's figure is exactly what Results Snapshot shows.
 //
 // Weighted (default) = what the combined book did:
 //   ratios: sum of (ratio × NPE) ÷ sum of NPE, with NPE scaled to the view length (so a half-year figure in a
@@ -215,7 +215,7 @@ export function renderUniverse(container, data, view, st, onState, self) {
     add("Complete periods only", "a company counts in a period only when every quarter of the view is filled (for example all four quarters of a TTM view); a company with missing quarters is left out of that period rather than counted on a partial figure.");
     add("Same companies", "every comparison with a year earlier uses only companies with figures in both periods, so companies entering or leaving the data do not show up as a change. GPW growth uses only companies with the same quarters filled in both periods.");
     add("What growth includes", "reported growth, including acquisitions and disposals (for example Travelers' Canadian sale, Skyward's Apollo purchase) and currency. It is not organic growth.");
-    add("Company figures", "each company's ratio, growth and ROE are exactly what Summary Results shows for the same view, as each company defines them (cat thresholds, PYD and operating income definitions differ).");
+    add("Company figures", "each company's ratio, growth and ROE are exactly what Results Snapshot shows for the same view, as each company defines them (cat thresholds, PYD and operating income definitions differ).");
     add("Half-year reporters", "Beazley, Hiscox, Lancashire and Conduit report only H1 and H2. In quarterly views they enter in Q2 and Q4 with half-year figures, weighted as one quarter of premium; they are absent from Q1 and Q3 quarterly views. TTM views avoid this.");
     add("History", "the series runs from the first period with data; the backfill of earlier years will extend it.");
     container.append(box);

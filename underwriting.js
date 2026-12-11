@@ -1,6 +1,6 @@
 // Underwriting Detail tab: what each company's combined ratio is made of.
 // Combined ratio = accident-year ex-cat loss ratio + cat loss ratio + prior-year development (PYD) + expense ratio + other.
-// Uses the tracker engine (engine.js compute), so every ratio matches Summary Results for the same view.
+// Uses the tracker engine (engine.js compute), so every ratio matches Results Snapshot for the same view.
 import { compute, window as viewWindow } from "./engine.js";
 import { showTip, hideTip, el, text, niceTicks, scale, legend } from "./charts.js";
 import { COHORTS } from "./reserves_summary.js";
@@ -286,7 +286,7 @@ export function renderUnderwriting(container, data, view, st, onState, self) {
     const box = h("div", "viz-note");
     const add = (term, txt) => { const p = h("p"); p.style.margin = "3px 0"; if (term) { const b = h("strong", null, term); p.append(b, document.createTextNode(": ")); } p.append(document.createTextNode(txt)); box.append(p); };
     const t = h("p"); t.style.margin = "8px 0 4px"; t.append(h("strong", null, "How to read this tab")); box.append(t);
-    add(null, "All ratios are % of net premiums earned, NPE-weighted across quarters, with reported year-to-date figures used in YTD and Annual views where entered: the same calculation as Summary Results. Combined ratio = accident-year loss ex-cat + cat + prior-year development + expense ratio + other.");
+    add(null, "All ratios are % of net premiums earned, NPE-weighted across quarters, with reported year-to-date figures used in YTD and Annual views where entered: the same calculation as Results Snapshot. Combined ratio = accident-year loss ex-cat + cat + prior-year development + expense ratio + other.");
     add("Accident-year loss ex-cat", "loss ratio less cat losses and prior-year development: the attritional cost of the current year's business.");
     add("Cat losses", "catastrophe losses as each company defines them (thresholds and what counts as a cat differ). Shown only where disclosed for every period in the view; otherwise the loss sits in one lighter segment marked †. Bowhead and James River write little or no property and do not report a cat figure.");
     add("Prior-year development (PYD)", "change in estimates for earlier accident years, as each company reports it (headline basis; the Reserving Detail tab has the balance basis). Favorable development is negative and sits left of zero.");
