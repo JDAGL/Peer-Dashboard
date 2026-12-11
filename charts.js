@@ -1,4 +1,4 @@
-// Charts tab: ranking (dot plot), trend over time (lines + peer band), two-metric scatter.
+// Snapshot Charts tab: ranking (dot plot), trend over time (lines + peer band), two-metric scatter.
 // Plain SVG, no chart library. Names from the workbook are inserted with textContent only.
 import { METRICS, compute, median } from "./engine.js";
 

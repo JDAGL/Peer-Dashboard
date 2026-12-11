@@ -186,7 +186,7 @@
   </header>
   <nav id="tabs">
     <button data-tab="dash" class="on">Results Snapshot</button>
-    <button data-tab="charts">Charts</button>
+    <button data-tab="charts">Snapshot Charts</button>
     <button data-tab="univ">P&amp;C Universe</button>
     <button data-tab="uw">Underwriting Detail</button>
     <button data-tab="reserving">Reserving Detail</button>
@@ -314,7 +314,7 @@
     <div class="card">
       <h2>1. Choose the workbook</h2>
       <input type="file" id="file" accept=".xlsx,.xlsm">
-      <p class="sub" style="margin-top:10px">Choose either workbook: the <b>P&amp;C Financials Tracker</b> (Results Snapshot and Charts) or the <b>P&amp;C Reserve Development Components</b> workbook (Reserving Detail) or the <b>Capital &amp; ROE</b> workbook (Capital and Returns). The site recognises which one it is. The file is read in your browser and only its figures are saved.</p>
+      <p class="sub" style="margin-top:10px">Choose either workbook: the <b>P&amp;C Financials Tracker</b> (Results Snapshot and Snapshot Charts) or the <b>P&amp;C Reserve Development Components</b> workbook (Reserving Detail) or the <b>Capital &amp; ROE</b> workbook (Capital and Returns). The site recognises which one it is. The file is read in your browser and only its figures are saved.</p>
       <div id="preview"></div>
       <button class="primary hidden" id="publish">Publish to dashboard</button>
       <p id="upMsg" class="msg"></p>
@@ -677,7 +677,7 @@ try { const c = JSON.parse(localStorage.getItem("capStrOpts") || "null"); if (c)
 // ids: view-type toggle, fiscal year, quarter, quarter wrapper, cohort select, area, trend card id
 function capControls(ids, st) {
   const cap = buildCapital(state.cap);
-  // same period control as Results Snapshot and Charts (shared selection), limited to the capital workbook's periods
+  // same period control as Results Snapshot and Snapshot Charts (shared selection), limited to the capital workbook's periods
   const type = VIEW_TYPES.includes(state.view.type) ? state.view.type : "Quarterly";
   const v = { type, fy: state.view.fy, q: state.view.q };   // local copy: the capital workbook may cover different periods from the tracker
   const ends = snapView(v, capitalAvail(state.cap), true);
@@ -764,7 +764,7 @@ $("publish").addEventListener("click", async () => {
   $("publish").disabled = false;
   if (error) { $("upMsg").textContent = "Upload failed: " + error.message; return; }
   $("publish").classList.add("hidden"); $("file").value = "";
-  $("preview").innerHTML = `<p class="ok">Published. ${state.parsed.kind === "reserves" ? "Reserving Detail now shows" : state.parsed.kind === "capital" ? "The Capital and Returns tabs now show" : "Results Snapshot and Charts now show"} this file.</p>`;
+  $("preview").innerHTML = `<p class="ok">Published. ${state.parsed.kind === "reserves" ? "Reserving Detail now shows" : state.parsed.kind === "capital" ? "The Capital and Returns tabs now show" : "Results Snapshot and Snapshot Charts now show"} this file.</p>`;
   await loadData(); await loadHistory();
 });
 
