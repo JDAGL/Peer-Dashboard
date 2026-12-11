@@ -14,18 +14,17 @@
   body { margin:0; font-family:'Montserrat', Arial, Helvetica, sans-serif; color:#1c1c2b; background:#fff; }
   .hidden { display:none !important; }
   /* ---------- Branding: Ascot Strategy & Corp Dev ---------- */
-  body::before { content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
-    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='760' height='440'%3E%3Cg font-family='Montserrat,Arial,sans-serif' font-size='22' font-weight='700' letter-spacing='3' fill='%2323215e' fill-opacity='0.04' text-anchor='middle'%3E%3Ctext x='190' y='110' transform='rotate(-20 190 110)'%3EASCOT STRATEGY %26amp; CORP DEV%3C/text%3E%3Ctext x='570' y='330' transform='rotate(-20 570 330)'%3EASCOT STRATEGY %26amp; CORP DEV%3C/text%3E%3C/g%3E%3C/svg%3E");
-    background-size:760px 440px; }
-  body { background:transparent; }
-  .brand { display:flex; align-items:center; gap:14px; }
-  .brand-mark { width:46px; height:46px; flex:none; }
-  .brand-eyebrow { font-size:11px; font-weight:700; letter-spacing:2.4px; text-transform:uppercase; color:var(--magenta); margin:0 0 2px; }
-  header { padding-bottom:14px; border-bottom:3px solid transparent; border-image:linear-gradient(90deg, var(--navy), var(--purple) 55%, var(--magenta)) 1; }
-  .team-foot { margin:40px 0 0; padding:14px 0 4px; border-top:1px solid var(--line); display:flex; align-items:center; gap:10px; font-size:12px; color:#6b6a72; }
-  .team-foot .brand-mark { width:22px; height:22px; }
+  :root { --stripes:linear-gradient(90deg,#eb1b2b 0.0% 11.5%,#f3008d 11.5% 19.8%,#944499 19.8% 37.5%,#124d9d 37.5% 50.0%,#04acf5 50.0% 65.6%,#7bc145 65.6% 80.2%,#077f5c 80.2% 87.5%,#f8b832 87.5% 91.7%,#f5ae56 91.7% 100.0%); }
+  .brand { display:flex; align-items:center; gap:22px; }
+  .brand-logo { height:58px; width:auto; flex:none; display:block; }
+  .brand-text { border-left:2px solid var(--line); padding-left:22px; }
+  .brand-team { font-size:30px; font-weight:700; color:var(--navy); margin:0; line-height:1.1; letter-spacing:-0.3px; }
+  .brand-title { font-size:13px; font-weight:600; letter-spacing:2.2px; text-transform:uppercase; color:#6b6a72; margin:5px 0 0; }
+  header { padding-bottom:16px; position:relative; }
+  header::after { content:""; position:absolute; left:0; right:0; bottom:0; height:5px; background:var(--stripes); }
+  .team-foot { margin:40px 0 0; padding:14px 0 4px; border-top:1px solid var(--line); display:flex; align-items:center; gap:12px; font-size:12px; color:#6b6a72; }
+  .team-foot .brand-logo { height:22px; }
   .team-foot strong { color:var(--navy); }
-
   button, select, input { font:inherit; }
   button { cursor:pointer; }
 
@@ -162,16 +161,17 @@
   .ok { color:var(--good); font-weight:bold; }
   .hist td, .hist th { text-align:left; cursor:default; }
   #login { background:radial-gradient(circle at 15% 20%, rgba(224,0,122,0.10), transparent 40%), radial-gradient(circle at 85% 80%, rgba(91,42,134,0.14), transparent 45%), var(--alt); }
-  #loginForm { border-top:4px solid var(--magenta); width:400px; box-shadow:0 10px 30px rgba(35,33,94,0.10); }
-  #loginForm .brand { margin-bottom:22px; } #loginForm h1 { margin:0; }
-  .brand-eyebrow { white-space:nowrap; }
+  #loginForm { width:440px; padding:0 32px 32px; box-shadow:0 10px 30px rgba(35,33,94,0.10); }
+  #loginForm::before { content:""; display:block; height:6px; margin:0 -32px 28px; background:var(--stripes); }
+  #loginForm .brand { margin-bottom:28px; flex-direction:column; align-items:flex-start; gap:14px; } #loginForm .brand-logo { height:48px; }
+  #loginForm .brand-text { border-left:0; padding-left:0; } #loginForm .brand-team { font-size:26px; white-space:nowrap; } #loginForm .brand-title { font-size:11px; letter-spacing:1.8px; }
 </style>
 </head>
 <body>
 
 <div id="login" class="hidden">
   <form id="loginForm">
-    <div class="brand"><svg class="brand-mark" viewBox="0 0 46 46" aria-hidden="true"><defs><linearGradient id="bmg2" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#23215e"/><stop offset=".6" stop-color="#5b2a86"/><stop offset="1" stop-color="#e0007a"/></linearGradient></defs><rect width="46" height="46" rx="10" fill="url(#bmg2)"/><path d="M10 33 L19 24 L25 29 L36 15" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M29 15 H36 V22" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg><div><p class="brand-eyebrow">Ascot Strategy &amp; Corp Dev</p><h1>Performance Benchmarking</h1></div></div>
+    <div class="brand login-brand"><svg class="brand-logo" viewBox="0 0 292 96" role="img" aria-label="Ascot"><rect x="0" y="0" width="96" height="11" fill="#eb1b2b"/><rect x="0" y="11" width="96" height="8" fill="#f3008d"/><rect x="0" y="19" width="96" height="17" fill="#944499"/><rect x="0" y="36" width="96" height="12" fill="#124d9d"/><rect x="0" y="48" width="96" height="15" fill="#04acf5"/><rect x="0" y="63" width="96" height="14" fill="#7bc145"/><rect x="0" y="77" width="96" height="7" fill="#077f5c"/><rect x="0" y="84" width="96" height="4" fill="#f8b832"/><rect x="0" y="88" width="96" height="8" fill="#f5ae56"/><rect x="96" y="0" width="196" height="96" fill="#272169"/><text x="194" y="62" text-anchor="middle" fill="#fff" font-family="Montserrat, Arial, sans-serif" font-size="50" font-weight="500" letter-spacing="-0.5">ascot</text></svg><div class="brand-text"><p class="brand-team">Strategy &amp; Corp Dev</p><p class="brand-title">Performance Benchmarking</p></div></div>
     <label>Email <input type="email" id="email" required autocomplete="username"></label>
     <label>Password <input type="password" id="password" required autocomplete="current-password"></label>
     <button class="primary" type="submit">Sign in</button>
@@ -181,7 +181,7 @@
 
 <div id="app" class="hidden">
   <header>
-    <div class="brand"><svg class="brand-mark" viewBox="0 0 46 46" aria-hidden="true"><defs><linearGradient id="bmg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#23215e"/><stop offset=".6" stop-color="#5b2a86"/><stop offset="1" stop-color="#e0007a"/></linearGradient></defs><rect width="46" height="46" rx="10" fill="url(#bmg)"/><path d="M10 33 L19 24 L25 29 L36 15" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M29 15 H36 V22" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg><div><p class="brand-eyebrow">Ascot Strategy &amp; Corp Dev</p><h1>Performance Benchmarking</h1></div></div>
+    <div class="brand"><svg class="brand-logo" viewBox="0 0 292 96" role="img" aria-label="Ascot"><rect x="0" y="0" width="96" height="11" fill="#eb1b2b"/><rect x="0" y="11" width="96" height="8" fill="#f3008d"/><rect x="0" y="19" width="96" height="17" fill="#944499"/><rect x="0" y="36" width="96" height="12" fill="#124d9d"/><rect x="0" y="48" width="96" height="15" fill="#04acf5"/><rect x="0" y="63" width="96" height="14" fill="#7bc145"/><rect x="0" y="77" width="96" height="7" fill="#077f5c"/><rect x="0" y="84" width="96" height="4" fill="#f8b832"/><rect x="0" y="88" width="96" height="8" fill="#f5ae56"/><rect x="96" y="0" width="196" height="96" fill="#272169"/><text x="194" y="62" text-anchor="middle" fill="#fff" font-family="Montserrat, Arial, sans-serif" font-size="50" font-weight="500" letter-spacing="-0.5">ascot</text></svg><div class="brand-text"><p class="brand-team">Strategy &amp; Corp Dev</p><p class="brand-title">Performance Benchmarking</p></div></div>
     <div><span class="user" id="who"></span><button class="ghost" id="signout">Sign out</button></div>
   </header>
   <nav id="tabs">
@@ -324,7 +324,7 @@
       <table class="hist"><thead><tr><th>When</th><th>Type</th><th>File</th><th>By</th></tr></thead><tbody id="history"></tbody></table>
     </div>
   </section>
-  <footer class="team-foot"><svg class="brand-mark" viewBox="0 0 46 46" aria-hidden="true"><defs><linearGradient id="bmg3" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#23215e"/><stop offset=".6" stop-color="#5b2a86"/><stop offset="1" stop-color="#e0007a"/></linearGradient></defs><rect width="46" height="46" rx="10" fill="url(#bmg3)"/><path d="M10 33 L19 24 L25 29 L36 15" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M29 15 H36 V22" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Built and maintained by <strong>Ascot Strategy &amp; Corp Dev</strong> · Internal use only</span></footer>
+  <footer class="team-foot"><svg class="brand-logo" viewBox="0 0 292 96" role="img" aria-label="Ascot"><rect x="0" y="0" width="96" height="11" fill="#eb1b2b"/><rect x="0" y="11" width="96" height="8" fill="#f3008d"/><rect x="0" y="19" width="96" height="17" fill="#944499"/><rect x="0" y="36" width="96" height="12" fill="#124d9d"/><rect x="0" y="48" width="96" height="15" fill="#04acf5"/><rect x="0" y="63" width="96" height="14" fill="#7bc145"/><rect x="0" y="77" width="96" height="7" fill="#077f5c"/><rect x="0" y="84" width="96" height="4" fill="#f8b832"/><rect x="0" y="88" width="96" height="8" fill="#f5ae56"/><rect x="96" y="0" width="196" height="96" fill="#272169"/><text x="194" y="62" text-anchor="middle" fill="#fff" font-family="Montserrat, Arial, sans-serif" font-size="50" font-weight="500" letter-spacing="-0.5">ascot</text></svg><span>Built and maintained by <strong>Ascot Strategy &amp; Corp Dev</strong> · Internal use only</span></footer>
 </div>
 
 <script type="module">
