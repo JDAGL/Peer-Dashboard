@@ -290,129 +290,131 @@ export function renderCapitalStructure(container, cap, st, onState) {
       const avgCe = (open.ce + last.ce) / 2;
       const lev = (r) => (isNum(r.debt) ? div(r.debt + N0(r.pref), r.debt + N0(r.pref) + r.ce) : null);
       const yAgo = balAt(t, e - 4);
-      return { base, niBase, dv, bb, ret: dv + bb, debtUse: isNum(dDebt) ? -dDebt - dPref : null, iss, dDebt, dPref,
+      const avgXA = ((open.ce - N0(open.aoci)) + (last.ce - N0(last.aoci))) / 2;   // average common equity ex-AOCI
+      const ann = 4 / (e - s + 1);
+      // premium growth: NPW over the window against the same window a year earlier (same quarters covered)
+      const npw = sumReq("npw"); let npwPy = null;
+      { const pw = []; for (let p = s - 4; p <= e - 4; p++) { const r = cap.by[`${t}|${p}`]; if (r && isNum(r.qc) && isNum(r.ce)) pw.push(r); }
+        if (pw.length && pw.reduce((a2, r) => a2 + r.qc, 0) === e - s + 1 && pw.every((r) => isNum(r.npw))) npwPy = pw.reduce((a2, r) => a2 + r.npw, 0); }
+      const gNpw = isNum(npw) && isNum(npwPy) && npwPy > 0 ? npw / npwPy - 1 : null;
+      return { avgXA, ann, npw, npwPy, gNpw, base, niBase, dv, bb, ret: dv + bb, debtUse: isNum(dDebt) ? -dDebt - dPref : null, iss, dDebt, dPref,
         acq, kept: isNum(dDebt) ? base - dv - bb + dDebt + dPref + iss - acq : null, avgCe, s,
         dLev: isNum(lev(last)) && isNum(lev(open)) ? lev(last) - lev(open) : null,
         shChg: yAgo && isNum(yAgo.shares) && isNum(last.shares) && yAgo.shares ? last.shares / yAgo.shares - 1 : null, endP: e };
     }
     const flowAt = (t) => { let f = flows(t, asOf), lg = null; if (!f && cap.by[`${t}|${asOf - 1}`]?.qc === 2) { f = flows(t, asOf - 1); if (f) lg = `${(asOf - 1) % 4 === 2 ? "H1" : "H2"} ${String(fyOf(asOf - 1)).slice(2)}`; } return f ? { ...f, lag: lg } : null; };
-    const basis = st.depBasis || "oi";
-    const perLab = per === "q" ? `${plabel(asOf)} (quarter)` : per === "ttm" ? `TTM to ${plabel(asOf)}` : per === "fy" ? `FY ${fyOf(asOf)}` : `YTD ${plabel(asOf)}`;
-    const den = (f) => (basis === "oi" ? (f.base > 0 ? f.base : null) : f.avgCe);
-    const R = (f, v) => (isNum(v) && isNum(den(f)) ? v / den(f) : null);
+    const perLab = per === "q" ? `${plabel(asOf)} (quarter, annualized)` : per === "ttm" ? `TTM to ${plabel(asOf)}` : per === "fy" ? `FY ${fyOf(asOf)}` : `YTD ${plabel(asOf)}, annualized`;
+    // Everything as % of average common equity ex-AOCI, annualized: operating ROE = returned (dividends + buybacks) + retained;
+    // retained = growth capital (keeps premiums ÷ equity constant: equity must grow as fast as premiums) + excess build.
+    const P = (f, v) => (isNum(v) && f.avgXA > 0 ? (v * f.ann) / f.avgXA : null);
+    const calc = (f) => {
+      const roe = P(f, f.base), dv = P(f, f.dv), bb = P(f, f.bb), ret = P(f, f.ret);
+      const kept = isNum(roe) && isNum(ret) ? roe - ret : null, grow = f.gNpw;
+      return { ...f, roe, dvp: dv, bbp: bb, retp: ret, keptp: kept, grow, excess: isNum(kept) && isNum(grow) ? kept - grow : null,
+        payout: f.base > 0 ? f.ret / f.base : null, acqp: P(f, f.acq) };
+    };
     const DSEG = [
-      { k: "dv", label: "Dividends (incl. special)", color: "#2a78d6", v: (f) => f.dv },
-      { k: "bb", label: "Buybacks", color: "#1baf7a", v: (f) => f.bb },
-      { k: "debt", label: "Debt and preferred repaid (+) or raised (−)", color: "#eb6834", v: (f) => f.debtUse },
-      { k: "iss", label: "Net share issuance and other (−)", color: "#e87ba4", v: (f) => -f.iss },
-      ...(cap.hasAcq ? [{ k: "acq", label: "Acquisitions (cash and shares)", color: "#6250d6", v: (f) => f.acq }] : []),
-      { k: "kept", label: cap.hasAcq ? "Retained or deployed" : "Retained or deployed (incl. acquisitions)", color: "#b4b2a9", v: (f) => f.kept },
+      { k: "dvp", label: "Dividends (incl. special)", color: "#2a78d6" },
+      { k: "bbp", label: "Buybacks", color: "#1baf7a" },
+      { k: "grow", label: "Growth capital (left of zero: freed by shrinking premiums)", color: "#eda100" },
+      { k: "excess", label: "Excess build (left of zero: shortfall)", color: "#b4b2a9" },
+      { k: "keptOnly", label: "Retained (premium growth not available)", color: "#d6d4cc" },
     ];
+    const segVal = (m, k) => (k === "keptOnly" ? (isNum(m.excess) ? null : m.keptp) : (k === "grow" || k === "excess") && !isNum(m.excess) ? null : m[k]);
     const DSORTS = [
-      { k: "ret", label: "Total returned: dividends + buybacks (highest first)", short: "Returned", v: (f) => R(f, f.ret), n: (f) => f.ret },
-      { k: "dv", label: "Dividends (highest first)", short: "Dividends", v: (f) => R(f, f.dv), n: (f) => f.dv },
-      { k: "bb", label: "Buybacks (highest first)", short: "Buybacks", v: (f) => R(f, f.bb), n: (f) => f.bb },
-      { k: "debt", label: "Debt repaid (most repaid first)", short: "Debt repaid (+)", v: (f) => R(f, f.debtUse), n: (f) => f.debtUse },
-      ...(cap.hasAcq ? [{ k: "acq", label: "Acquisitions (highest first)", short: "Acquisitions", v: (f) => R(f, f.acq), n: (f) => f.acq }] : []),
-      { k: "kept", label: "Retained or deployed (highest first)", short: "Retained/deployed", v: (f) => R(f, f.kept), n: (f) => f.kept },
-      { k: "sh", label: "Share count change YoY (largest fall first)", short: "Shares YoY", v: (f) => -N0(f.shChg), n: () => null },
-      { k: "name", label: "Company name", short: "Returned", v: (f) => R(f, f.ret), n: (f) => f.ret },
+      { k: "retp", label: "Returned, % of equity (highest first)" }, { k: "roe", label: "Operating ROE (highest first)" },
+      { k: "payout", label: "Payout ratio (highest first)" }, { k: "keptp", label: "Retained, % of equity (highest first)" },
+      { k: "grow", label: "Growth capital (highest first)" }, { k: "excess", label: "Excess build (highest first)" },
+      { k: "dvp", label: "Dividends (highest first)" }, { k: "bbp", label: "Buybacks (highest first)" }, { k: "name", label: "Company name" },
     ];
     const ds = DSORTS.find((x) => x.k === st.depSort) || DSORTS[0];
     const card = h("div", "viz-card"); card.id = "capDeploy";
-    const head = h("div", "trend-head"); head.append(h("h3", null, `Capital deployment · ${perLab}`));
-    const tg = h("div", "toggle"); [["oi", "% of operating income"], ["eq", "% of average equity"]].forEach(([v, l]) => { const b = h("button", v === basis ? "on" : "", l); b.addEventListener("click", () => { st.depBasis = v; onState(); }); tg.append(b); });
+    const head = h("div", "trend-head"); head.append(h("h3", null, `Capital returned and retained · ${perLab}`));
     const sl = h("label", "muted", "Sort by "), sel = h("select"); DSORTS.forEach((x) => { const o = h("option", null, x.label); o.value = x.k; if (x.k === ds.k) o.selected = true; sel.append(o); });
-    sel.addEventListener("change", () => { st.depSort = sel.value; onState(); }); sl.append(sel); head.append(tg, sl); card.append(head);
-    card.append(h("p", "viz-sub", basis === "oi"
-      ? "Uses of operating income: the share of operating income over the period paid as dividends, spent on buybacks, used to repay debt and preferred (or added by borrowing, left of zero), offset by share issuance (left of zero), and retained or deployed. Uses to the right minus funding to the left = 100%. On the right: the sorted measure as %, its dollar amount, and operating income (the denominator), in USD millions. ‡ = net income used where no operating measure is published. Click a company for its trend."
-      : "Capital deployment relative to book: the same amounts as % of average common equity over the period (not annualized). Uses to the right minus funding to the left = operating income ÷ average equity. On the right: the sorted measure as %, its dollar amount, and average common equity (the denominator), in USD millions. ‡ = net income used where no operating measure is published. Click a company for its trend."));
-    const fl = tickers.map((t) => ({ t, f: flowAt(t) })).filter((r) => r.f);
-    const flag = Object.fromEntries(fl.map((r) => [r.t, (r.f.lag ? ` (${r.f.lag})` : "") + (r.f.niBase ? " ‡" : "")]));
+    sel.addEventListener("change", () => { st.depSort = sel.value; onState(); }); sl.append(sel); head.append(sl); card.append(head);
+    card.append(h("p", "viz-sub", "Each bar is operating ROE (dot) split into what was returned to shareholders (dividends, buybacks) and what was retained. Retained is split into growth capital (the equity needed to keep premiums ÷ equity unchanged, which equals premium growth) and the excess built on top; a negative excess means returns plus growth outran earnings. All % of average common equity ex-AOCI, annualized. Payout = returned ÷ operating income. ‡ = net income used where no operating measure is published. Click a company for its trend."));
+    const fl = tickers.map((t) => ({ t, f: flowAt(t) })).filter((r) => r.f).map((r) => ({ t: r.t, m: calc(r.f) }));
+    const flag = Object.fromEntries(fl.map((r) => [r.t, (r.m.lag ? ` (${r.m.lag})` : "") + (r.m.niBase ? " ‡" : "")]));
     const dnm = (t) => (cap.names[t] || (t === SELF ? "Ascot Group" : t)) + (flag[t] || "");
-    const shown = fl.filter((r) => isNum(den(r.f)) && isNum(r.f.kept));
+    const shown = fl.filter((r) => isNum(r.m.roe) && isNum(r.m.retp));
+    const sv = (m) => m[ds.k];
     const list = [...shown].sort((a, b) => {
       if ((b.t === SELF) - (a.t === SELF)) return (b.t === SELF) - (a.t === SELF);
       if (ds.k === "name") return dnm(a.t).localeCompare(dnm(b.t));
-      const x = ds.v(a.f), y = ds.v(b.f); if (!isNum(x)) return isNum(y) ? 1 : 0; if (!isNum(y)) return -1; return y - x;
+      const x = sv(a.m), y = sv(b.m); if (!isNum(x)) return isNum(y) ? 1 : 0; if (!isNum(y)) return -1; return y - x;
     });
     if (list.length) {
-      const W = Math.max(card.clientWidth || 1100, 900) - 40, rowH = 26, left = 230, right = 290, top = 22, H = top + list.length * rowH + 28;
-      let lo = 0, hi = 1;
-      list.forEach(({ f }) => { let p = 0, n = 0; DSEG.forEach((c) => { const v = R(f, c.v(f)); if (isNum(v)) { if (v > 0) p += v; else n += v; } }); hi = Math.max(hi, p); lo = Math.min(lo, n); });
-      if (basis === "eq") hi = Math.max(0.05, ...list.map(({ f }) => { let p = 0; DSEG.forEach((c) => { const v = R(f, c.v(f)); if (isNum(v) && v > 0) p += v; }); return p; }));
-      // keep a few small-earnings outliers from squashing everyone else: clip the axis and mark clipped bars with an arrow
-      const CLIP = basis === "oi" ? [-1.5, 2.5] : [-0.5, 0.75]; lo = Math.max(lo, CLIP[0]); hi = Math.min(hi, CLIP[1]);
+      const W = Math.max(card.clientWidth || 1100, 1000) - 40, rowH = 26, left = 230, right = 500, top = 22, H = top + list.length * rowH + 28;
+      let lo = 0, hi = 0.05;
+      list.forEach(({ m }) => { let p = 0, n = 0; DSEG.forEach((c) => { const v = segVal(m, c.k); if (isNum(v)) { if (v > 0) p += v; else n += v; } }); hi = Math.max(hi, p, m.roe); lo = Math.min(lo, n, m.roe); });
+      const CLIP = [-0.4, 0.6]; lo = Math.max(lo, CLIP[0]); hi = Math.min(hi, CLIP[1]);
       const ticks = niceTicks(lo, hi, 7), x0 = scale(ticks[0], ticks[ticks.length - 1], left, W - right), xmin = ticks[0], xmax = ticks[ticks.length - 1];
       const x = (v) => x0(Math.max(xmin, Math.min(xmax, v)));
-      const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Capital deployment" });
+      const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Capital returned and retained" });
       ticks.forEach((t) => { el("line", { x1: x(t), x2: x(t), y1: top - 4, y2: H - 24, stroke: t === 0 ? INK.axis : INK.grid }, svg); text(svg, x(t), H - 8, pct(t, 0), { "text-anchor": "middle", fill: INK.muted, "font-size": 11 }); });
-      if (basis === "oi") el("line", { x1: x(1), x2: x(1), y1: top - 8, y2: H - 24, stroke: INK.primary, opacity: 0.45 }, svg);
-      // right-hand columns: the sorted measure as %, its $ amount (numerator) and the base (denominator)
-      const cP = W - right + 74, cN = W - right + 170, cD = W - 6;
-      const denLab = basis === "oi" ? "Op. income $m" : "Avg equity $m";
-      text(svg, cP, top - 8, ds.short, { fill: INK.muted, "font-size": 11, "text-anchor": "end" });
-      text(svg, cN, top - 8, ds.k === "sh" ? "" : `${ds.short} $m`, { fill: INK.muted, "font-size": 11, "text-anchor": "end" });
-      text(svg, cD, top - 8, denLab, { fill: INK.muted, "font-size": 11, "text-anchor": "end" });
-      el("line", { x1: W - right + 4, x2: W - right + 4, y1: top - 4, y2: H - 24, stroke: INK.grid }, svg);
-      list.forEach(({ t, f }, i) => {
+      const cols = [["Op. ROE", (m) => pct(m.roe), true], ["Returned", (m) => pct(m.retp), true], ["Payout", (m) => pct(m.payout), false],
+        ["Returned $m", (m) => usd(m.ret), false], ["Op. income $m", (m) => usd(m.base) + (m.niBase ? " ‡" : ""), false], ["Avg equity $m", (m) => usd(m.avgXA), false]];
+      const cx = [64, 134, 200, 292, 392, 494].map((d) => W - right + d);
+      el("line", { x1: W - right + 6, x2: W - right + 6, y1: top - 4, y2: H - 24, stroke: INK.grid }, svg);
+      cols.forEach(([l], j) => text(svg, cx[j], top - 8, l, { fill: INK.muted, "font-size": 11, "text-anchor": "end" }));
+      list.forEach(({ t, m }, i) => {
         const y = top + i * rowH, bh = 16, yb = y + (rowH - bh) / 2, g = el("g", { class: "viz-hit" }, svg);
         el("rect", { x: 0, y, width: W, height: rowH, fill: t === SELF ? "#e8f3fc" : "transparent" }, g);
         text(g, left - 10, y + rowH / 2 + 4, dnm(t), { "text-anchor": "end", fill: t === SELF ? INK.primary : INK.secondary, "font-weight": t === SELF ? 700 : 400 });
         let pos = 0, neg = 0;
-        DSEG.forEach((c) => { const v = R(f, c.v(f)); if (!isNum(v) || v === 0) return; const a = v > 0 ? pos : neg, b = a + v; if (v > 0) pos = b; else neg = b;
+        DSEG.forEach((c) => { const v = segVal(m, c.k); if (!isNum(v) || v === 0) return; const a = v > 0 ? pos : neg, b = a + v; if (v > 0) pos = b; else neg = b;
           el("rect", { x: Math.min(x(a), x(b)), y: yb, width: Math.max(1, Math.abs(x(b) - x(a)) - 1), height: bh, fill: c.color, rx: 1.5 }, g); });
         if (pos > xmax) text(g, x(xmax) - 11, y + rowH / 2 + 4, "»", { fill: "#fff", "font-weight": 700 });
         if (neg < xmin) text(g, x(xmin) + 3, y + rowH / 2 + 4, "«", { fill: "#fff", "font-weight": 700 });
-        el("circle", { cx: x(R(f, f.ret)), cy: y + rowH / 2, r: 3.5, fill: INK.primary, stroke: "#fff", "stroke-width": 1.5 }, g);
-        text(g, cP, y + rowH / 2 + 4, ds.k === "sh" ? pct(f.shChg) : pct(ds.v(f)), { "font-size": 11.5, fill: INK.primary, "font-weight": 600, class: "num", "text-anchor": "end" });
-        text(g, cN, y + rowH / 2 + 4, ds.k === "sh" ? "" : usd(ds.n(f)), { "font-size": 11.5, fill: INK.secondary, class: "num", "text-anchor": "end" });
-        text(g, cD, y + rowH / 2 + 4, usd(basis === "oi" ? f.base : f.avgCe) + (basis === "oi" && f.niBase ? " ‡" : ""), { "font-size": 11.5, fill: INK.secondary, class: "num", "text-anchor": "end" });
+        el("circle", { cx: x(m.roe), cy: y + rowH / 2, r: 4, fill: INK.primary, stroke: "#fff", "stroke-width": 1.5 }, g);
+        cols.forEach(([, f, bold], j) => text(g, cx[j], y + rowH / 2 + 4, f(m), { "font-size": 11.5, fill: bold ? INK.primary : INK.secondary, "font-weight": bold ? 600 : 400, class: "num", "text-anchor": "end" }));
         g.addEventListener("pointermove", (e) => showTip(e, [
-          ...DSEG.map((c) => ({ value: `${pct(R(f, c.v(f)))} · $${usd(c.v(f))}m`, label: c.label, color: c.color })),
-          { value: `${pct(R(f, f.ret))} · $${usd(f.ret)}m`, label: "Total returned (dot)" },
-          { value: `$${usd(f.base)}m`, label: f.niBase ? "Net income (no operating measure)" : "Operating income" },
-          { value: `$${usd(f.avgCe)}m`, label: "Average common equity" },
-          { value: pct(f.shChg), label: "Share count change, year on year" },
-          { value: isNum(f.dLev) ? `${(f.dLev * 100).toFixed(1)} pts` : "–", label: "Change in (debt + preferred) ÷ capital" },
+          { value: pct(m.roe), label: "Operating ROE" },
+          { value: `${pct(m.dvp)} · $${usd(m.dv)}m`, label: "Dividends", color: "#2a78d6" },
+          { value: `${pct(m.bbp)} · $${usd(m.bb)}m`, label: "Buybacks", color: "#1baf7a" },
+          { value: pct(m.keptp), label: "Retained" },
+          { value: pct(m.grow), label: "Growth capital (= premium growth YoY)", color: "#eda100" },
+          { value: pct(m.excess), label: "Excess build", color: "#b4b2a9" },
+          { value: pct(m.payout), label: "Payout ratio (returned ÷ operating income)" },
+          ...(cap.hasAcq && m.acq ? [{ value: `$${usd(m.acq)}m`, label: "Acquisitions (cash and shares)" }] : []),
+          { value: isNum(m.dDebt) ? `$${usd(m.dDebt)}m` : "–", label: "Change in debt" },
+          { value: pct(m.shChg), label: "Share count change, year on year" },
         ], `${dnm(t)} · ${perLab}`));
         g.addEventListener("pointerleave", hideTip);
         g.addEventListener("click", () => goTrend(t));
       });
       card.append(svg);
-      legend(card, [...DSEG.map((c) => ({ label: c.label, color: c.color, kind: "rect" })), { label: "Total returned (dividends + buybacks)", color: INK.primary, kind: "dot" }]);
-    } else card.append(h("p", "viz-empty", `No capital deployment figures for ${perLab}.`));
-    const nm2 = (r) => dnm(r.t);
-    const off = fl.filter((r) => !shown.includes(r)).map((r) => nm2(r) + (basis === "oi" && !(r.f.base > 0) ? " (operating income zero or negative: not meaningful as %)" : " (debt not entered)"));
-    const miss = tickers.filter((t) => !fl.some((r) => r.t === t)).map((t) => cap.names[t] || (t === SELF ? "Ascot Group" : t));
-    if (off.length || miss.length) card.append(h("p", "viz-note", `Not shown: ${[...off, ...miss].join(", ")}.`));
+      legend(card, [...DSEG.filter((c) => c.k !== "keptOnly" || list.some(({ m }) => isNum(segVal(m, "keptOnly")))).map((c) => ({ label: c.label, color: c.color, kind: "rect" })), { label: "Operating ROE", color: INK.primary, kind: "dot" }]);
+    } else card.append(h("p", "viz-empty", `No figures for ${perLab}.`));
+    const miss = tickers.filter((t) => !shown.some((r) => r.t === t)).map((t) => cap.names[t] || (t === SELF ? "Ascot Group" : t));
+    if (miss.length) card.append(h("p", "viz-note", `Not shown (missing dividends, buybacks, earnings or equity for the whole period): ${miss.join(", ")}.`));
 
     // table
-    const tRows = fl.map((r) => ({ t: r.t, m: r.f }));
+    const tRows = [...fl];
     if (!tRows.some((r) => r.t === SELF)) tRows.unshift({ t: SELF, m: {}, ph: true });
-    const rr = (k) => (m) => (m && isNum(m.avgCe) ? R(m, m[k]) : null);
-    const ptsF = (v) => (!isNum(v) ? "–" : `${v < 0 ? "(" : ""}${Math.abs(v * 100).toFixed(1)}${v < 0 ? ")" : ""}`);
+    const g = (k) => (m) => m?.[k];
     const tbl = table("dep", [
-      { l: basis === "oi" ? "% of operating income" : "% of average equity", cols: [
-        { k: "dv", l: "Dividends", v: rr("dv"), f: pct, med: true },
-        { k: "bb", l: "Buybacks", v: rr("bb"), f: pct, med: true },
-        { k: "ret", l: "= Returned", v: rr("ret"), f: pct, med: true, total: true },
-        { k: "debtUse", l: "Debt repaid (+) / raised (−)", v: rr("debtUse"), f: pct, med: true },
-        { k: "iss", l: "Net issuance and other (adds capital)", v: (m) => (m && isNum(m.iss) ? R(m, m.iss) : null), f: pct, med: true },
-        ...(cap.hasAcq ? [{ k: "acq", l: "Acquisitions", v: rr("acq"), f: pct, med: true }] : []),
-        { k: "kept", l: "Retained or deployed", v: rr("kept"), f: pct, med: true },
+      { l: "% of average equity ex-AOCI, annualized", cols: [
+        { k: "roe", l: "Operating ROE", v: g("roe"), f: pct, med: true, total: true },
+        { k: "dvp", l: "Dividends", v: g("dvp"), f: pct, med: true },
+        { k: "bbp", l: "Buybacks", v: g("bbp"), f: pct, med: true },
+        { k: "retp", l: "= Returned", v: g("retp"), f: pct, med: true, total: true },
+        { k: "keptp", l: "Retained", v: g("keptp"), f: pct, med: true },
+        { k: "grow", l: "Growth capital", v: g("grow"), f: pct, med: true },
+        { k: "excess", l: "Excess build", v: g("excess"), f: pct, med: true },
       ] },
+      { l: "Earnings", cols: [{ k: "payout", l: "Payout ratio", v: g("payout"), f: pct, med: true }] },
       { l: "$m", cols: [
-        { k: "ret$", l: "Returned", v: (m) => m?.ret, f: usd },
-        { k: "dDebt", l: "Change in debt", v: (m) => m?.dDebt, f: usd },
+        { k: "ret$", l: "Returned", v: g("ret"), f: usd },
+        { k: "base$", l: "Operating income", v: g("base"), f: usd },
+        { k: "avgXA", l: "Avg equity ex-AOCI", v: g("avgXA"), f: usd },
+        ...(cap.hasAcq ? [{ k: "acq", l: "Acquisitions", v: g("acq"), f: usd }] : []),
+        { k: "dDebt", l: "Change in debt", v: g("dDebt"), f: usd },
       ] },
-      { l: "Balance sheet", cols: [
-        { k: "shChg", l: "Share count YoY", v: (m) => m?.shChg, f: pct, med: true },
-        { k: "dLev", l: "Δ (debt + pref) ÷ capital (pts)", v: (m) => m?.dLev, f: ptsF, med: true },
-      ] },
-    ], tRows, (m) => (m && isNum(m.avgCe) ? R(m, m.ret) : null));
+      { l: "Other", cols: [{ k: "shChg", l: "Share count YoY", v: g("shChg"), f: pct, med: true }] },
+    ], tRows, (m) => m?.retp);
     card.append(tbl);
-    card.append(h("p", "viz-note", "Dividends are common dividends declared (including specials) and buybacks are share repurchases, both summed over the period. Debt and preferred repaid or raised = change in period-end total debt and preferred equity, so a refinancing shows as no change and foreign-exchange moves are included. Net share issuance and other = the residual of the book value build: shares issued, stock compensation and other equity changes (shown as a negative use, since it adds capital). " + (cap.hasAcq ? "Acquisitions = gross cash paid plus the value of shares issued for acquisitions closed in the period, from the workbook's Deals tab. Retained or deployed = what is left: capital kept to grow book value or used for other investment." : "Retained or deployed = what is left: capital kept to grow book value or spent on acquisitions and other investment; acquisitions are not separated yet.") + " Share count YoY = period-end shares outstanding against a year earlier. % of operating income is shown only where operating income is positive. Bars beyond the axis are cut off and marked » or «; the table has the full figures."));
+    card.append(h("p", "viz-note", "Operating ROE here uses average common equity excluding AOCI (bond-market marks), so it can differ from the Returns tab, which includes AOCI. Dividends are common dividends declared (including specials); buybacks are share repurchases; both summed over the period and annualized for quarter and YTD views. Growth capital = growth in net premiums written against the same period a year earlier: to keep premiums ÷ equity unchanged, equity must grow at the same rate. Premium growth includes acquired business (for example Palomar and Skyward), so for acquirers growth capital overlaps with acquisitions. Excess build = retained − growth capital; negative means the company returned more than it could while holding leverage steady (funded by rising premium leverage, debt or capital already held). Acquisitions are shown in the table and the tooltip: capital spent on a deal stays in book value as goodwill, so it is part of retained. Payout ratio is shown only where operating income is positive."));
     // acquisitions closed in the period (Deals tab)
     if (cap.hasAcq) {
       const inWin = (d) => tickers.includes(d.ticker) && d.pidx >= (per === "q" ? asOf : per === "ttm" ? asOf - 3 : Math.floor((asOf - 1) / 4) * 4 + 1) && d.pidx <= asOf;
@@ -433,11 +435,11 @@ export function renderCapitalStructure(container, cap, st, onState) {
     // heat map: total returned (TTM) as % of average equity, by quarter
     {
       const hc = h("div", "viz-card");
-      hc.append(h("h3", null, "Capital returned by quarter · dividends + buybacks, TTM, % of average equity"), h("p", "viz-sub", "Each cell is the trailing twelve months to that quarter-end (half-years for London). Darker = more returned. Blank = not enough data; blanks are never counted as zero."));
+      hc.append(h("h3", null, "Capital returned by quarter · dividends + buybacks, TTM, % of average equity ex-AOCI"), h("p", "viz-sub", "Each cell is the trailing twelve months to that quarter-end (half-years for London). Darker = more returned. Blank = not enough data; blanks are never counted as zero."));
       const ps = cap.periods.filter((p) => p <= asOf && p >= cap.firstP + 4);
       const ttmRet = (t, e) => { const s = e - 3, open = balAt(t, s - 1); if (!open) return null; let dv = 0, bb = 0, qn = 0, last = null;
         for (let p = s; p <= e; p++) { const r = cap.by[`${t}|${p}`]; if (r && isNum(r.qc) && isNum(r.ce)) { if (!isNum(r.cdiv) || !isNum(r.buyb)) return null; dv += r.cdiv; bb += r.buyb; qn += r.qc; last = r; } }
-        if (!last || last.pidx !== e || qn !== 4) return null; return (dv + bb) / ((open.ce + last.ce) / 2); };
+        if (!last || last.pidx !== e || qn !== 4) return null; return (dv + bb) / (((open.ce - N0(open.aoci)) + (last.ce - N0(last.aoci))) / 2); };
       const hrows = tickers.map((t) => ({ t, v: ps.map((p) => ttmRet(t, p)) })).filter((r) => r.v.some(isNum));
       hrows.sort((a, b) => (b.t === SELF) - (a.t === SELF) || N0(b.v[b.v.length - 1] ?? b.v[b.v.length - 2]) - N0(a.v[a.v.length - 1] ?? a.v[a.v.length - 2]));
       const allv = hrows.flatMap((r) => r.v).filter(isNum).sort((a, b) => a - b), top = allv.length ? allv[Math.floor(allv.length * 0.95)] : 0.1;
