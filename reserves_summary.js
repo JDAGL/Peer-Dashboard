@@ -64,7 +64,7 @@ function tile(parent, label, value, sub, valueClass) {
 
 export function renderSummary(container, m, tickers, st, ctx) {
   const periods = m.periods, asOf = periods.find((p) => pidx(p) === st.asOf) || periods[periods.length - 1];
-  const e = pidx(asOf), cohortLabel = st.cohort === "all" ? "All peers" : COHORTS.find((c) => c.key === st.cohort).label;
+  const e = pidx(asOf), cohortLabel = st.cohort === "all" ? "All companies" : COHORTS.find((c) => c.key === st.cohort).label;
   const card = h("div", "viz-card summary-card");
   card.append(h("h3", null, `Reserving at a glance · ${cohortLabel} · ${qLabel(asOf.fy, asOf.q)}`),
     h("p", "viz-sub", "Balance-basis prior-year development (PYD). Favorable = negative (reserve releases); adverse = positive (strengthening). TTM = trailing twelve months."));
@@ -73,7 +73,7 @@ export function renderSummary(container, m, tickers, st, ctx) {
   const tiles = h("div", "tiles");
   const cur = peerTTM(m, tickers, periods, e), prev = peerTTM(m, tickers, periods, e - 1);
   const pts = (a, b) => isNum(a) && isNum(b) ? `${((a - b) * 100 >= 0 ? "+" : "−")}${Math.abs((a - b) * 100).toFixed(2)} pts vs prior quarter` : "";
-  tile(tiles, "Peer TTM PYD % of reserves", cur ? pct(cur.weighted, 2) : "–", cur ? `total of ${cur.n} companies · ${pts(cur.weighted, prev?.weighted)}` : "not enough data", cur ? (cur.weighted < 0 ? "fav" : "adv") : "");
+  tile(tiles, "Aggregate TTM PYD % of reserves", cur ? pct(cur.weighted, 2) : "–", cur ? `total of ${cur.n} companies · ${pts(cur.weighted, prev?.weighted)}` : "not enough data", cur ? (cur.weighted < 0 ? "fav" : "adv") : "");
   tile(tiles, "Median company, TTM", cur ? pct(cur.median, 2) : "–", cur ? pts(cur.median, prev?.median) : "", cur ? (cur.median < 0 ? "fav" : "adv") : "");
   const qCells = tickers.map((t) => ({ t, c: m.cell(t, asOf.fy, asOf.q) })).filter((r) => r.c && isNum(r.c.pydB) && (!HALF_YEAR.has(r.t) || asOf.q % 2 === 0));
   const adv = qCells.filter((r) => r.c.pydB > 0);
@@ -83,7 +83,7 @@ export function renderSummary(container, m, tickers, st, ctx) {
   tile(tiles, "This quarter, $m: long-tail / short-tail", `${sg(ts.long)} / ${sg(ts.short)}`, `headline basis · not allocated by line ${sg(ts.other)}`);
   if (ctx.self && tickers.includes(ctx.self) && cur) {
     const mine = ttm(m, ctx.self, periods, e);
-    tile(tiles, `${m.names[ctx.self] || ctx.self} TTM vs median`, mine ? pct(mine.pct, 2) : "–", mine ? `${((mine.pct - cur.median) * 100 >= 0 ? "+" : "−")}${Math.abs((mine.pct - cur.median) * 100).toFixed(2)} pts vs peer median` : "not enough data");
+    tile(tiles, `${m.names[ctx.self] || ctx.self} TTM vs median`, mine ? pct(mine.pct, 2) : "–", mine ? `${((mine.pct - cur.median) * 100 >= 0 ? "+" : "−")}${Math.abs((mine.pct - cur.median) * 100).toFixed(2)} pts vs median` : "not enough data");
   }
   card.append(tiles);
   container.append(card);
@@ -160,17 +160,17 @@ export function renderSummary(container, m, tickers, st, ctx) {
     const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "TTM PYD trend" });
     ticks.forEach((t) => { el("line", { x1: L, x2: W - R, y1: y(t), y2: y(t), stroke: t === 0 ? INK.axis : INK.grid }, svg); text(svg, L - 8, y(t) + 4, pct(t, 1), { "text-anchor": "end", fill: INK.muted, "font-size": 11 }); });
     pts2.forEach((r, i) => text(svg, x(i), H - 10, qLabel(r.p.fy, r.p.q), { "text-anchor": "middle", fill: INK.muted, "font-size": 11 }));
-    [["weighted", "#23215e", "Peer total"], ["median", "#eb6834", "Median company"]].forEach(([k, col, lab]) => {
+    [["weighted", "#23215e", "Aggregate total"], ["median", "#eb6834", "Median company"]].forEach(([k, col, lab]) => {
       el("path", { d: pts2.map((r, i) => `${i ? "L" : "M"}${x(i)},${y(r.v[k])}`).join(""), fill: "none", stroke: col, "stroke-width": 2, "stroke-linejoin": "round" }, svg);
       const lst = pts2[pts2.length - 1]; el("circle", { cx: x(pts2.length - 1), cy: y(lst.v[k]), r: 4, fill: col, stroke: "#fff", "stroke-width": 2 }, svg);
       text(svg, x(pts2.length - 1) + 8, y(lst.v[k]) + 4, lab, { "font-size": 11, fill: INK.secondary, "font-weight": 600 });
     });
     const hit = el("rect", { x: L, y: T, width: W - L - R, height: H - B - T, fill: "transparent" }, svg);
     hit.addEventListener("pointermove", (ev) => { const b = svg.getBoundingClientRect(); const i = Math.max(0, Math.min(pts2.length - 1, Math.round((ev.clientX - b.left - L) / ((W - L - R) / Math.max(1, pts2.length - 1))))); const r = pts2[i];
-      showTip(ev, [{ value: pct(r.v.weighted, 2), label: "Peer total", color: "#23215e" }, { value: pct(r.v.median, 2), label: "Median company", color: "#eb6834" }, { value: String(r.v.n), label: "companies with full TTM" }], `TTM to ${qLabel(r.p.fy, r.p.q)}`); });
+      showTip(ev, [{ value: pct(r.v.weighted, 2), label: "Aggregate total", color: "#23215e" }, { value: pct(r.v.median, 2), label: "Median company", color: "#eb6834" }, { value: String(r.v.n), label: "companies with full TTM" }], `TTM to ${qLabel(r.p.fy, r.p.q)}`); });
     hit.addEventListener("pointerleave", hideTip);
     tt.append(svg);
-    legend(tt, [{ label: "Peer total", color: "#23215e" }, { label: "Median company", color: "#eb6834" }]);
+    legend(tt, [{ label: "Aggregate total", color: "#23215e" }, { label: "Median company", color: "#eb6834" }]);
   } else tt.append(h("p", "viz-empty", "Not enough quarters for a TTM trend."));
   container.append(tt);
 

@@ -106,7 +106,7 @@ export function renderUnderwriting(container, data, view, st, onState, self) {
     SORTS.forEach((x) => { const o = h("option", null, x.label); o.value = x.k; if (x.k === srt.k) o.selected = true; sel.append(o); });
     sel.addEventListener("change", () => { st.sort = sel.value; try { localStorage.setItem(SORT_KEY, sel.value); } catch {} onState(); });
     lab.append(sel); head.append(lab); card.append(head);
-    card.append(h("p", "viz-sub", "Each bar is the combined ratio split into accident-year loss ex-cat, cat losses, prior-year development (favorable PYD sits left of zero), expense ratio and other. Dot = combined ratio; solid line = 100%; dashed line = peer median combined ratio. The number on the right is the measure the chart is sorted by. † = cat or PYD not disclosed for every period in the view, so the loss is shown in one lighter segment. Click a company for its trend."));
+    card.append(h("p", "viz-sub", "Each bar is the combined ratio split into accident-year loss ex-cat, cat losses, prior-year development (favorable PYD sits left of zero), expense ratio and other. Dot = combined ratio; solid line = 100%; dashed line = median combined ratio. The number on the right is the measure the chart is sorted by. † = cat or PYD not disclosed for every period in the view, so the loss is shown in one lighter segment. Click a company for its trend."));
     const list = [...withData].sort((a, b) => {
       if ((b.t === self) - (a.t === self)) return (b.t === self) - (a.t === self);
       if (srt.k === "name") return a.name.localeCompare(b.name);
@@ -123,7 +123,7 @@ export function renderUnderwriting(container, data, view, st, onState, self) {
       const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Combined ratio build" });
       ticks.forEach((t) => { el("line", { x1: x(t), x2: x(t), y1: top - 4, y2: H - 24, stroke: t === 0 ? INK.axis : INK.grid }, svg); text(svg, x(t), H - 8, pct(t, 0), { "text-anchor": "middle", fill: INK.muted, "font-size": 11 }); });
       el("line", { x1: x(1), x2: x(1), y1: top - 10, y2: H - 24, stroke: INK.primary, "stroke-width": 1, opacity: 0.55 }, svg);
-      if (isNum(medCr)) { el("line", { x1: x(medCr), x2: x(medCr), y1: top - 10, y2: H - 24, stroke: INK.secondary, "stroke-width": 1.5, "stroke-dasharray": "4 3" }, svg); text(svg, x(medCr), top - 12, `Peer median ${pct(medCr)}`, { "text-anchor": medCr > 0.97 && medCr < 1.03 ? "end" : "middle", fill: INK.secondary, "font-size": 11 }); }
+      if (isNum(medCr)) { el("line", { x1: x(medCr), x2: x(medCr), y1: top - 10, y2: H - 24, stroke: INK.secondary, "stroke-width": 1.5, "stroke-dasharray": "4 3" }, svg); text(svg, x(medCr), top - 12, `Median ${pct(medCr)}`, { "text-anchor": medCr > 0.97 && medCr < 1.03 ? "end" : "middle", fill: INK.secondary, "font-size": 11 }); }
       text(svg, W - right + 8, top - 8, srt.short, { fill: INK.muted, "font-size": 11 });
       list.forEach((r, i) => {
         const { t, m } = r, y = top + i * rowH, bh = 16, yb = y + (rowH - bh) / 2, g = el("g", { class: "viz-hit" }, svg);
@@ -144,7 +144,7 @@ export function renderUnderwriting(container, data, view, st, onState, self) {
         g.addEventListener("click", () => goTrend(t));
       });
       card.append(svg);
-      legend(card, ["ayx", "ayc", "cat", "pyd", "er", "oth"].map((k) => ({ label: k === "ayc" ? "Loss where cat or PYD not disclosed (†)" : SEG[k].label, color: SEG[k].color, kind: "rect" })).concat([{ label: "Combined ratio", color: INK.primary, kind: "dot" }, { label: "Peer median", color: INK.secondary }]));
+      legend(card, ["ayx", "ayc", "cat", "pyd", "er", "oth"].map((k) => ({ label: k === "ayc" ? "Loss where cat or PYD not disclosed (†)" : SEG[k].label, color: SEG[k].color, kind: "rect" })).concat([{ label: "Combined ratio", color: INK.primary, kind: "dot" }, { label: "Median", color: INK.secondary }]));
     } else card.append(h("p", "viz-empty", `No combined ratios for ${vLab}.`));
     const none = rows.filter((r) => !r.m).map((r) => r.name);
     if (Object.keys(lag).length) card.append(h("p", "viz-note", "Half-year reporters show their latest half-year (in brackets) in Q1 and Q3 views."));
@@ -152,14 +152,14 @@ export function renderUnderwriting(container, data, view, st, onState, self) {
     container.append(card);
   }
 
-  // ---------- 2. Ascot vs peer median ----------
+  // ---------- 2. Ascot vs median ----------
   {
     const card = h("div", "viz-card");
     const me = withData.find((r) => r.t === self);
-    card.append(h("h3", null, `${me ? me.name : "Ascot Group"} vs peer median · ${vLab}`));
+    card.append(h("h3", null, `${me ? me.name : "Ascot Group"} vs median · ${vLab}`));
     if (!me) card.append(h("p", "viz-empty", "No Ascot figures for this view."));
     else {
-      card.append(h("p", "viz-sub", "Gap to the peer median on each component, in percentage points. Bars to the right (red) add to the combined ratio relative to peers; bars to the left (green) are better than the median. Medians are taken component by component over peers that disclose it, so the gaps do not add to the combined ratio gap."));
+      card.append(h("p", "viz-sub", "Gap to the median on each component, in percentage points. Bars to the right (red) add to the combined ratio relative to the median; bars to the left (green) are better than the median. Medians are taken component by component over companies that disclose it, so the gaps do not add to the combined ratio gap."));
       const comps = [
         { k: "ayx", l: "Accident-year loss ex-cat", v: (m) => m.ayx },
         { k: "cat", l: "Cat losses", v: (m) => m.cat },
@@ -171,7 +171,7 @@ export function renderUnderwriting(container, data, view, st, onState, self) {
       const W = Math.min(Math.max(card.clientWidth || 900, 700) - 40, 900), rowH = 30, left = 380, right = 70, top = 22, H = top + comps.length * rowH + 26;
       const g0 = comps.map((c) => c.gap).filter(isNum), mx = Math.max(0.01, ...g0.map(Math.abs));
       const ticks = niceTicks(-mx, mx, 6), x = scale(ticks[0], ticks[ticks.length - 1], left, W - right);
-      const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Gap to peer median" });
+      const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Gap to median" });
       ticks.forEach((t) => { el("line", { x1: x(t), x2: x(t), y1: top - 4, y2: H - 22, stroke: t === 0 ? INK.axis : INK.grid }, svg); text(svg, x(t), H - 6, ptsChg(t * 100), { "text-anchor": "middle", fill: INK.muted, "font-size": 11 }); });
       text(svg, 10, top - 8, "Component", { fill: INK.muted, "font-size": 11 }); text(svg, 230, top - 8, "Ascot", { fill: INK.muted, "font-size": 11, "text-anchor": "end" }); text(svg, 310, top - 8, "Median", { fill: INK.muted, "font-size": 11, "text-anchor": "end" });
       comps.forEach((c, i) => {
@@ -224,7 +224,7 @@ export function renderUnderwriting(container, data, view, st, onState, self) {
       cols.forEach((c) => tr.append(h("td", "num" + (c.first ? " gstart" : "") + (c.b ? " total" : ""), c.f(c.v(r.m)))));
       tr.addEventListener("click", () => goTrend(r.t)); tb.append(tr);
     });
-    const med = h("tr", "cohort-row"); med.append(h("td", null, "Peer median"), h("td"));
+    const med = h("tr", "cohort-row"); med.append(h("td", null, "Median"), h("td"));
     cols.forEach((c) => med.append(h("td", "num" + (c.first ? " gstart" : ""), c.f(median(peers.map((r) => c.v(r.m)))))));
     tb.append(med); tbl.append(tb);
     const wrap = h("div", "tablewrap"); wrap.append(tbl); card.append(wrap);
@@ -241,7 +241,7 @@ export function renderUnderwriting(container, data, view, st, onState, self) {
     const sel = h("select"); avail.slice().sort((a, b) => a.name.localeCompare(b.name)).forEach((c) => { const o = h("option", null, `${c.name} (${c.ticker})`); o.value = c.ticker; if (c.ticker === t) o.selected = true; sel.append(o); });
     sel.addEventListener("change", () => { st.company = sel.value; onState(); }); head.append(sel); card.append(head);
     const per = view.type;
-    card.append(h("p", "viz-sub", `${per === "Quarterly" ? "Each quarter" : per === "TTM" ? "Trailing twelve months at each quarter" : per === "YTD" ? "Year to date at each quarter" : "Each full year"}, up to ${vLab} · bars = components (as above), dot = combined ratio, dashed = peer median combined ratio${HALF.has(t) ? " · half-year reporter: H1 and H2 only" : ""}.`));
+    card.append(h("p", "viz-sub", `${per === "Quarterly" ? "Each quarter" : per === "TTM" ? "Trailing twelve months at each quarter" : per === "YTD" ? "Year to date at each quarter" : "Each full year"}, up to ${vLab} · bars = components (as above), dot = combined ratio, dashed = median combined ratio${HALF.has(t) ? " · half-year reporter: H1 and H2 only" : ""}.`));
     const { end } = viewWindow(data, view);
     const ser = [];
     data.periods.forEach((p, i) => {
@@ -269,14 +269,14 @@ export function renderUnderwriting(container, data, view, st, onState, self) {
         if (ser.length <= 16 || i % Math.ceil(ser.length / 16) === 0) text(g, x(i), H - 10, lab, { "text-anchor": "middle", fill: INK.muted, "font-size": 11 });
         g.addEventListener("pointermove", (e) => showTip(e, [
           ...ORDER.filter((k) => isNum(m.seg[k]) && (k !== "oth" || m.seg[k] !== 0)).map((k) => ({ value: pct(m.seg[k]), label: SEG[k].label, color: SEG[k].color })),
-          { value: pct(m.cr), label: "Combined ratio" }, { value: pct(med), label: "Peer median combined ratio" },
+          { value: pct(m.cr), label: "Combined ratio" }, { value: pct(med), label: "Median combined ratio" },
         ], `${co?.name || t} · ${lab}`));
         g.addEventListener("pointerleave", hideTip);
       });
       let d = "", pen = false; ser.forEach((s, i) => { if (isNum(s.med)) { d += `${pen ? "L" : "M"}${x(i)},${y(s.med)}`; pen = true; } else pen = false; });
       el("path", { d, fill: "none", stroke: INK.secondary, "stroke-width": 2, "stroke-dasharray": "5 4" }, svg);
       card.append(svg);
-      legend(card, ["ayx", "ayc", "cat", "pyd", "er", "oth"].map((k) => ({ label: k === "ayc" ? "Loss where cat or PYD not disclosed" : SEG[k].label, color: SEG[k].color, kind: "rect" })).concat([{ label: "Combined ratio", color: INK.primary, kind: "dot" }, { label: "Peer median", color: INK.secondary }]));
+      legend(card, ["ayx", "ayc", "cat", "pyd", "er", "oth"].map((k) => ({ label: k === "ayc" ? "Loss where cat or PYD not disclosed" : SEG[k].label, color: SEG[k].color, kind: "rect" })).concat([{ label: "Combined ratio", color: INK.primary, kind: "dot" }, { label: "Median", color: INK.secondary }]));
     } else card.append(h("p", "viz-empty", "No data for this company."));
     container.append(card);
   }

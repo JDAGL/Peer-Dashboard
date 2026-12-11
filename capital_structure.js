@@ -95,7 +95,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
   const missing = tickers.filter((t) => !rows.some((r) => r.t === t));
   const goTrend = (t) => { st.company = t; onState(true); };
 
-  // Generic sortable table: groups of columns, Ascot pinned, peer median row.
+  // Generic sortable table: groups of columns, Ascot pinned, median row.
   function table(id, groups, rowsIn, defKey, flagFn) {
     const cols = groups.flatMap((g, gi) => g.cols.map((c, ci) => ({ ...c, first: ci === 0 && gi > 0 })));
     const s = st.sort && st.sort.tb === id ? st.sort : null;
@@ -120,7 +120,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
       if (flagFn) { const fl = r.ph ? [] : flagFn(r); const ftd = h("td", "flag", fl.length ? "⚑" : ""); if (fl.length) ftd.title = fl.join(" · "); tr.append(ftd); }
       if (!r.ph) tr.addEventListener("click", () => goTrend(r.t)); tb.append(tr);
     });
-    const med = h("tr", "cohort-row"); med.append(h("td", null, "Peer median"));
+    const med = h("tr", "cohort-row"); med.append(h("td", null, "Median"));
     cols.forEach((c) => med.append(h("td", "num" + (c.first ? " gstart" : ""), c.med ? c.f(median(list.filter((r) => r.t !== SELF).map((r) => v(r, c)))) : "")));
     if (flagFn) med.append(h("td")); tb.append(med);
     tbl.append(tb); const wrap = h("div", "tablewrap"); wrap.append(tbl); const sn = selfNote(); if (sn) wrap.append(sn); return wrap;
@@ -522,7 +522,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
         const fl = bper === "q" ? cap.flags(cap.quarter(r.t, r.m.r.pidx)).filter((x) => /book value|BVPS|Equity bridge/i.test(x)) : [];
         const ftd = h("td", "flag", fl.length ? "⚑" : ""); if (fl.length) ftd.title = fl.join(" · ") + (r.m.r.notes ? "\n\nNotes: " + String(r.m.r.notes).slice(0, 600) : ""); tr.append(ftd);
         tr.addEventListener("click", () => goTrend(r.t)); tb.append(tr); });
-      const med = h("tr", "cohort-row"); med.append(h("td", null, "Peer median")); cols.forEach((c) => med.append(h("td", "num", c.f(median(list.filter((r) => r.t !== SELF).map((r) => c.v(r.m))))))); med.append(h("td")); tb.append(med);
+      const med = h("tr", "cohort-row"); med.append(h("td", null, "Median")); cols.forEach((c) => med.append(h("td", "num", c.f(median(list.filter((r) => r.t !== SELF).map((r) => c.v(r.m))))))); med.append(h("td")); tb.append(med);
       tbl.append(tb); const wrap = h("div", "tablewrap"); wrap.append(tbl); card.append(wrap);
     }
     card.append(h("p", "viz-note", "Each row adds across: operating income + non-operating items + other comprehensive income" + (tang ? " + goodwill and intangibles" : "") + " + dividends + repurchases + other = " + (tang ? "tangible" : "common") + " equity growth. 'Other' is the residual (share issuance, stock compensation, acquisitions, noncontrolling-interest transactions); in the quarter view it is checked against each company's statement of changes in equity (⚑ if they differ). Per-share growth plus dividends = (closing − opening book value per share + dividends per share) ÷ opening book value per share; calculated book value per share is checked against the reported figure. Not annualized. YTD, TTM and cumulative views simply add the periods' flows (no compounding of dividends)."));

@@ -1,4 +1,4 @@
-// Charts tab: peer ranking (dot plot), trend over time (lines + peer band), two-metric scatter.
+// Charts tab: ranking (dot plot), trend over time (lines + peer band), two-metric scatter.
 // Plain SVG, no chart library. Names from the workbook are inserted with textContent only.
 import { METRICS, compute, median } from "./engine.js";
 
@@ -104,7 +104,7 @@ function ranking(container, data, view, mKey, self, shape, hidden) {
   const rows = all.filter((r) => !hidden.includes(r.ticker));
   const have = rows.filter((r) => isNum(r[mKey])).sort((a, b) => m.better === "high" ? b[mKey] - a[mKey] : a[mKey] - b[mKey]);
   const missing = rows.filter((r) => !isNum(r[mKey]));
-  const c = card(container, `${m.label}: peer ranking`, `${periodLabel(view)} · best at top (${m.better === "high" ? "higher" : "lower"} is better)`);
+  const c = card(container, `${m.label}: ranking`, `${periodLabel(view)} · best at top (${m.better === "high" ? "higher" : "lower"} is better)`);
   if (!have.length) { const p = document.createElement("p"); p.className = "viz-empty"; p.textContent = "No data for this metric and period."; c.appendChild(p); return; }
   const W = Math.max(c.clientWidth - 40, 480), rowH = 26, top = 30, left = 210, right = 70, H = top + have.length * rowH + 30;
   const vals = have.map((r) => r[mKey]); let lo = Math.min(...vals), hi = Math.max(...vals);
@@ -134,7 +134,7 @@ function ranking(container, data, view, mKey, self, shape, hidden) {
       text(g, W - right + 8, y + 4, fmt(r[mKey], m.fmt), { fill: isSelf ? INK.primary : INK.secondary, "font-weight": isSelf ? 700 : 400, class: "num" });
     }
     const show = (e) => showTip(e, [{ value: fmt(r[mKey], m.fmt), label: m.label, color: isSelf ? SELF : SERIES[0] },
-      ...(isNum(med) ? [{ value: fmt(med, m.fmt), label: "Peer median", dash: true }] : []),
+      ...(isNum(med) ? [{ value: fmt(med, m.fmt), label: "Median", dash: true }] : []),
       { value: `${i + 1} of ${have.length}`, label: hidden.length ? "Rank among shown" : "Rank" }], `${r.name} (${r.ticker})`);
     g.addEventListener("pointermove", show); g.addEventListener("pointerleave", hideTip);
     g.addEventListener("focus", (e) => { const b = g.getBoundingClientRect(); show({ clientX: b.left + x(r[mKey]), clientY: b.top }); });
@@ -148,9 +148,9 @@ function ranking(container, data, view, mKey, self, shape, hidden) {
   if (isNum(med)) {
     const nearBE = bars && BREAKEVEN.has(mKey) && Math.abs(x(med) - x(1)) < 110;
     el("line", { x1: x(med), x2: x(med), y1: top - 10, y2: H - 26, stroke: INK.secondary, "stroke-width": 1.5, "stroke-dasharray": "none" }, refs);
-    text(refs, x(med) + (nearBE ? -4 : 0), top - 14, `Peer median ${fmt(med, m.fmt)}`, { "text-anchor": nearBE ? "end" : "middle", fill: INK.secondary, "font-size": 11 });
+    text(refs, x(med) + (nearBE ? -4 : 0), top - 14, `Median ${fmt(med, m.fmt)}`, { "text-anchor": nearBE ? "end" : "middle", fill: INK.secondary, "font-size": 11 });
   }
-  if (hidden.length) { const p = document.createElement("p"); p.className = "viz-note"; p.textContent = `Showing ${have.length + missing.length} of ${all.length} companies. Peer median uses all peers.`; c.appendChild(p); }
+  if (hidden.length) { const p = document.createElement("p"); p.className = "viz-note"; p.textContent = `Showing ${have.length + missing.length} of ${all.length} companies. Median uses all companies.`; c.appendChild(p); }
   if (missing.length) { const p = document.createElement("p"); p.className = "viz-note"; p.textContent = `No data: ${missing.map((r) => r.ticker).join(", ")}`; c.appendChild(p); }
   tableView(c, ["Rank", "Company", m.label], have.map((r, i) => [String(i + 1), `${r.name} (${r.ticker})`, fmt(r[mKey], m.fmt)]));
 }
@@ -171,7 +171,7 @@ function trendSeries(data, view, mKey, self) {
 }
 function trend(container, data, view, mKey, picks, colorOf, self) {
   const m = metric(mKey), type = view.type;
-  const c = card(container, `${m.label}: trend`, `${type} view, periods up to ${periodLabel(view)} · peer median with the middle 50% of peers shaded`);
+  const c = card(container, `${m.label}: trend`, `${type} view, periods up to ${periodLabel(view)} · median with the middle 50% of companies shaded`);
   const pts = trendSeries(data, view, mKey, self);
   if (pts.length < 2) { const p = document.createElement("p"); p.className = "viz-empty"; p.textContent = "Not enough periods with data for this metric."; c.appendChild(p); return; }
   const names = Object.fromEntries(data.companies.map((co) => [co.ticker, co.name]));
@@ -206,19 +206,19 @@ function trend(container, data, view, mKey, picks, colorOf, self) {
   const at = (i, e) => {
     const p = pts[i]; cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
     showTip(e, [...picks.map((t) => ({ value: fmt(p.by[t], m.fmt), label: names[t] || t, color: colorOf(t) })),
-      { value: fmt(p.med, m.fmt), label: "Peer median", dash: true },
+      { value: fmt(p.med, m.fmt), label: "Median", dash: true },
       { value: `${fmt(p.p25, m.fmt)} to ${fmt(p.p75, m.fmt)}`, label: "Middle 50%" }], p.label);
   };
   hit.addEventListener("pointermove", (e) => { const b = svg.getBoundingClientRect(); const i = Math.max(0, Math.min(pts.length - 1, Math.round(((e.clientX - b.left) - L) / ((W - R - L) / (pts.length - 1))))); at(i, e); });
   hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
-  legend(c, [...picks.map((t) => ({ label: names[t] || t, color: colorOf(t) })), { label: "Peer median", color: INK.muted }, { label: "Middle 50% of peers", color: INK.band, kind: "rect" }]);
-  tableView(c, ["Period", ...picks, "Peer median", "25th pct", "75th pct"], pts.map((p) => [p.label, ...picks.map((t) => fmt(p.by[t], m.fmt)), fmt(p.med, m.fmt), fmt(p.p25, m.fmt), fmt(p.p75, m.fmt)]));
+  legend(c, [...picks.map((t) => ({ label: names[t] || t, color: colorOf(t) })), { label: "Median", color: INK.muted }, { label: "Middle 50% of companies", color: INK.band, kind: "rect" }]);
+  tableView(c, ["Period", ...picks, "Median", "25th pct", "75th pct"], pts.map((p) => [p.label, ...picks.map((t) => fmt(p.by[t], m.fmt)), fmt(p.med, m.fmt), fmt(p.p25, m.fmt), fmt(p.p75, m.fmt)]));
 }
 
 // ---------- 3. scatter ----------
 function scatter(container, data, view, xKey, yKey, self, hidden) {
   const mx = metric(xKey), my = metric(yKey);
-  const c = card(container, `${my.label} vs ${mx.label}`, `${periodLabel(view)} · lines at the peer medians (all peers)`);
+  const c = card(container, `${my.label} vs ${mx.label}`, `${periodLabel(view)} · lines at the medians (all companies)`);
   const allRows = compute(data, view).rows.filter((r) => isNum(r[xKey]) && isNum(r[yKey]));
   const rows = allRows.filter((r) => !hidden.includes(r.ticker));
   if (rows.length < 3) { const p = document.createElement("p"); p.className = "viz-empty"; p.textContent = "Not enough companies with both metrics for this period."; c.appendChild(p); return; }
@@ -261,7 +261,7 @@ function scatter(container, data, view, xKey, yKey, self, hidden) {
       { value: fmt(best[yKey], my.fmt), label: my.label, color: best.ticker === self ? SELF : SERIES[0] }], `${best.name} (${best.ticker})`);
   });
   hit.addEventListener("pointerleave", hideTip);
-  const lg = [{ label: "Peers", color: SERIES[0], kind: "dot" }, { label: "Peer medians", color: INK.secondary }];
+  const lg = [{ label: "Companies", color: SERIES[0], kind: "dot" }, { label: "Medians", color: INK.secondary }];
   if (self && rows.some((r) => r.ticker === self)) lg.unshift({ label: "My company", color: SELF, kind: "dot" });
   legend(c, lg);
   tableView(c, ["Company", mx.label, my.label], rows.map((r) => [`${r.name} (${r.ticker})`, fmt(r[xKey], mx.fmt), fmt(r[yKey], my.fmt)]));
