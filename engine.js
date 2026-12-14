@@ -73,8 +73,10 @@ function companyView(c, view, start, end, current) {
   };
 
   const roe = reportedRoe("roe", "ni"), oroe = reportedRoe("oroe", "oi");
+  // Coverage behind a figure: a full window when a reported YTD value is used, else the quarters with data.
+  const eff = (key) => (ytdView && ytdAt(key) !== null ? end - start + 1 : qWithData);
   return {
-    qWithData,
+    qWithData, cov: { gpw: eff("gpw"), cr: eff("cr"), lr: eff("lr"), er: eff("er") },
     gpw: sum("gpw"), npw: sum("npw"), npe: sum("npe"), pyd: sum("pyd"), cat: sum("cat"), ni: sum("ni"), oi: sum("oi"),
     cr: ratio("cr"), lr: ratio("lr"), er: ratio("er"), pydr: ratio("pydr"), catr: ratio("catr"),
     ay: ay(false), ayx: ay(true),
@@ -91,11 +93,15 @@ export function compute(data, view) {
   const rows = data.companies.map((c) => {
     const cur = companyView(c, view, start, end, true);
     const pri = companyView(c, view, start - 4, end - 4, false);
+    // Year-over-year figures only when the prior-year figure covers the same share of its window as the
+    // current one (stops a full period being compared with a partly filled one during backfills).
+    const ok = (k) => pri.cov[k] === cur.cov[k];
+    const pc = (k, a, b) => (ok(k) ? pctChg(a, b) : null), pt = (k, a, b) => (ok(k) ? ptsChg(a, b) : null);
     return {
       ticker: c.ticker, name: c.name, basis: c.basis, qWithData: cur.qWithData, priorQWithData: pri.qWithData, inView,
-      gpwGrowth: pctChg(cur.gpw, pri.gpw),
-      cr: cur.cr, crChg: ptsChg(cur.cr, pri.cr), lr: cur.lr, lrChg: ptsChg(cur.lr, pri.lr),
-      catr: cur.catr, pydr: cur.pydr, er: cur.er, erChg: ptsChg(cur.er, pri.er),
+      gpwGrowth: pc("gpw", cur.gpw, pri.gpw),
+      cr: cur.cr, crChg: pt("cr", cur.cr, pri.cr), lr: cur.lr, lrChg: pt("lr", cur.lr, pri.lr),
+      catr: cur.catr, pydr: cur.pydr, er: cur.er, erChg: pt("er", cur.er, pri.er),
       ay: cur.ay, ayx: cur.ayx, oroe: cur.oroe, oroeBasis: cur.oroeBasis,
       bvpsGrowth: pctChg(cur.bvps, pri.bvps),
       detail: cur, prior: pri,
