@@ -220,7 +220,7 @@ export function renderSummary(container, m, tickers, st, ctx) {
       tb.append(trw);
     });
   });
-  table.append(tb); sc.append(table);
+  table.append(tb); const tw = h("div", "tablewrap"); tw.append(table); sc.append(tw);
   sc.append(h("p", "viz-note", "Long-tail = general liability, professional lines, workers' comp, auto, casualty reinsurance. Short-tail = property, specialty (marine, energy, aviation), property and specialty reinsurance, credit, surety and mortgage. TTM % uses balance-basis PYD over opening reserves at the start of the twelve months; pts of NPE comes from the tracker (headline basis)."));
   container.append(sc);
 }

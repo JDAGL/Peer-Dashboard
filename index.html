@@ -55,7 +55,10 @@
   .controls select { padding:6px; border:1px solid #c9c9d6; }
   .period { font-weight:bold; color:var(--navy); }
 
-  .tablewrap { overflow-x:auto; }
+  /* Frozen panes: header row stays visible while rows scroll; first column stays visible while columns scroll */
+  .tablewrap, .heat-wrap { overflow:auto; max-height:calc(100vh - 120px); }
+  .tablewrap thead, .heat-wrap thead { position:sticky; top:0; z-index:3; }
+  .heat-wrap thead th { background:#fff; }
   table { border-collapse:collapse; width:100%; font-size:13px; font-variant-numeric:tabular-nums; }
   th { background:var(--navy); color:#fff; padding:8px 9px; text-align:right; vertical-align:bottom; font-weight:bold; cursor:pointer; white-space:normal; min-width:72px; }
   th.grp { background:#3b3986; text-align:center; cursor:default; font-size:13px; letter-spacing:0.2px; }
@@ -127,7 +130,6 @@
   table.dupont td.total { font-weight:700; } table.dupont td.sum { color:#0b0b0b; }
   table.dupont .sw { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; vertical-align:-1px; }
   details.ctx { margin-top:14px; } details.ctx summary { cursor:pointer; font-weight:600; color:var(--navy); padding:6px 0; }
-  .heat-wrap { overflow-x:auto; }
   table.heat { border-collapse:separate; border-spacing:2px; width:auto; font-size:12px; }
   table.heat th { background:#fff; color:#52514e; font-weight:600; text-align:center; padding:4px 2px; min-width:56px; cursor:default; }
   table.heat th.heat-co, table.heat td.heat-co { text-align:left; min-width:190px; position:sticky; left:0; background:#fff; z-index:1; }
