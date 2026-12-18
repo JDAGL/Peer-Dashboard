@@ -244,6 +244,7 @@
         Ascot's figures are <span class="good">green</span> when better than the median and <span class="bad">red</span> when worse.
         US-listed = NYSE / Nasdaq (including Bermuda-domiciled companies); London-listed = Beazley, Hiscox, Lancashire, Conduit.
         † Operating ROE calculated from operating income and book value because none was reported.
+        ‡ Net premiums written (NPW) growth, not gross: the company does not disclose gross premiums written. Hartford = P&amp;C written premiums; Old Republic = General Insurance / Specialty segment, excluding Title (consolidated NPW is not disclosed before 2023). Excluded from the P&amp;C Universe aggregate GPW growth.
         Click a column heading to sort.
       </p>
     </div>
@@ -551,7 +552,7 @@ function render() {
         const x = r[m.key], med = st.median[m.key];
         let cls = YOY.has(m.key) && x !== null && r.priorQWithData !== r.qWithData ? "warn" : "";
         if (self && x !== null && med !== null && x !== med) cls = better(x, med, m) ? "good" : "bad";
-        const dag = m.key === "oroe" && r.oroeBasis === "Calculated" ? " †" : "";
+        const dag = m.key === "oroe" && r.oroeBasis === "Calculated" ? " †" : m.key === "gpwGrowth" && r.growthBasis === "NPW" ? " ‡" : "";
         return `<td class="${cls}">${fmt(x, m.fmt)}${dag}</td>`;
       }).join("")}</tr>`;
   }).join("");

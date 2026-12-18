@@ -19,7 +19,7 @@ const COL = { self: "#272169", cohort: "#1baf7a", peer: "#b9b7ae", peerDim: "#d9
 
 // better: "low" = lower is better (sorted ascending); "high" = higher is better.
 export const RECAP_MEASURES = [
-  { k: "gpwGrowth", label: "GPW growth", long: "Gross premiums written (GPW) growth, year over year", better: "high", src: "tracker" },
+  { k: "gpwGrowth", label: "Premium growth", long: "Gross premiums written (GPW) growth, year over year (‡ = net premiums written where gross is not disclosed)", better: "high", src: "tracker" },
   { k: "cr", label: "Combined ratio", long: "Combined ratio", better: "low", src: "tracker" },
   { k: "lr", label: "Loss ratio", long: "Loss ratio", better: "low", src: "tracker" },
   { k: "catr", label: "Catastrophe losses", long: "Catastrophe losses, points of net premiums earned (NPE)", better: "low", src: "tracker" },
@@ -57,7 +57,8 @@ export function buildRecapData(data, cap, view, self) {
         let v = r[m.k], lag = null;
         if (!isNum(v) && prev && HALF.has(r.ticker)) { const p = prev.rows.find((x) => x.ticker === r.ticker); if (p && isNum(p[m.k])) { v = p[m.k]; lag = halfLab(pidx - 1); } }
         const half = view.type === "Quarterly" && HALF.has(r.ticker) && !lag && isNum(v);
-        items.push({ t: r.ticker, name: r.name, v: isNum(v) ? v : null, lag, half });
+        const net = m.k === "gpwGrowth" && (lag ? prev.rows.find((x) => x.ticker === r.ticker) : r).growthBasis === "NPW";
+        items.push({ t: r.ticker, name: r.name, v: isNum(v) ? v : null, lag, half, net });
       }
     } else if (cap) {
       const fn = view.type === "Quarterly" ? cap.bvq : view.type === "TTM" ? cap.bvTtm : cap.bvYtd;
@@ -97,7 +98,7 @@ export function captions(d, cohortLabel, perLab) {
   const A = has ? `Ascot: ${pct(s.v)}${isNum(s.v2) ? ` (${pct(s.v2)} with dividends added back)` : ""}.` : `No Ascot figure loaded for ${perLab}. Its slot fills in once the Ascot rows are entered and the workbook is published.`;
   const B = d.cohort.length ? `${cohortLabel} median ${pct(d.cMed)} (${d.cohort.length} companies).${has ? ` Ascot ranks ${d.cRank} of ${d.cohort.length + 1}.` : ""}${cmp(d, d.cMed, "cohort median")}` : `No ${cohortLabel} figures for ${perLab}.`;
   const best = d.peers[0], worst = d.peers[d.peers.length - 1];
-  const C = d.peers.length ? `Peer median ${pct(d.med)}, mean ${pct(d.avg)} (${d.peers.length} companies). Best ${best.name} ${pct(best.v)}; weakest ${worst.name} ${pct(worst.v)}.${has ? ` Ascot ranks ${d.rank} of ${d.peers.length + 1}.` : ""}${cmp(d, d.med, "peer median")}` : `No peer figures for ${perLab}.`;
+  const C = d.peers.length ? `Median ${pct(d.med)}, mean ${pct(d.avg)} (${d.peers.length} companies). Best ${best.name} ${pct(best.v)}; weakest ${worst.name} ${pct(worst.v)}.${has ? ` Ascot ranks ${d.rank} of ${d.peers.length + 1}.` : ""}${cmp(d, d.med, "median")}` : `No peer figures for ${perLab}.`;
   return [A, B, C];
 }
 
@@ -143,8 +144,8 @@ function layout(d, step) {
   }
   const lines = [];
   if (step === 1 && isNum(d.cMed)) lines.push({ k: "cmed", v: d.cMed, lab: "Cohort median", dash: "" });
-  if (step === 2 && isNum(d.med)) lines.push({ k: "med", v: d.med, lab: "Peer median", dash: "" });
-  if (step === 2 && isNum(d.avg)) lines.push({ k: "avg", v: d.avg, lab: "Peer mean", dash: "8 6" });
+  if (step === 2 && isNum(d.med)) lines.push({ k: "med", v: d.med, lab: "Median", dash: "" });
+  if (step === 2 && isNum(d.avg)) lines.push({ k: "avg", v: d.avg, lab: "Mean", dash: "8 6" });
   return { dom, bars, lines, step };
 }
 
@@ -208,7 +209,7 @@ export function renderRecap(container, ctx) {
       const real = b.lab?.v; const cut = t > 0.98 && isNum(real) && (real > to.dom[1] || real < to.dom[0]);
       e.brk.setAttribute("d", cut ? `M${x - w / 2} ${top + (real > 0 ? 34 : hgt - 58)} l${w} -8 M${x - w / 2} ${top + (real > 0 ? 42 : hgt - 50)} l${w} -8` : "");
       e.g.setAttribute("opacity", op);
-      const lab = b.lab, txt = empty ? "n/a" : pct(lab?.v) + (lab?.lag ? "*" : lab?.half ? "†" : "");
+      const lab = b.lab, txt = empty ? "n/a" : pct(lab?.v) + (lab?.lag ? "*" : lab?.half ? "†" : "") + (lab?.net ? "‡" : "");
       const above = !empty && isNum(lab?.v) && lab.v >= 0, stag = b.dense && b.i % 2 ? 15 : 0;
       let vy = empty ? y0 - (Y1 - Y0) * 0.35 - 10 : above ? Math.min(top, isNum(v2) ? y(v2) : top) - 8 - stag : top + hgt + 18 + stag, inside = false;
       if (!empty && vy > Y1 + 6) { vy = Y1 - 10; inside = true; }
@@ -265,7 +266,7 @@ export function renderRecap(container, ctx) {
     // text
     const caps = captions(d, cohortLabel, perLab);
     title.textContent = `${m.label} · ${perLab}`;
-    sub.textContent = m.long + (s === 0 ? " · Ascot" : s === 1 ? ` · Ascot vs ${cohortLabel}` : " · Ascot vs all peers");
+    sub.textContent = m.long + (s === 0 ? " · Ascot" : s === 1 ? ` · Ascot vs ${cohortLabel}` : " · Ascot vs Aggregate P&C universe");
     big.textContent = s === 0 ? (isNum(d.self.v) ? pct(d.self.v) : "Not loaded") : "";
     big.classList.toggle("hidden", s !== 0);
     cap.textContent = d.noData ? "No capital workbook loaded." : s === 0 && isNum(d.self.v) && !isNum(d.self.v2) ? "" : caps[s];
@@ -277,6 +278,7 @@ export function renderRecap(container, ctx) {
     const shown = s === 0 ? [] : s === 1 ? d.cohort : d.peers;
     if (shown.some((x) => x.lag)) flags.push("* latest half-year (no quarter figure)");
     if (shown.some((x) => x.half)) flags.push("† half-year figure");
+    if (shown.some((x) => x.net)) flags.push("‡ net premiums written growth (gross not disclosed; Old Republic excludes Title)");
     if (s > 0 && shown.some((x) => isNum(x.v) && (x.v > target.dom[1] || x.v < target.dom[0]))) flags.push("Bars with a white break run past the chart edge; labels show the actual value");
     legendEl.textContent = flags.join(" · ");
     counter.textContent = `${RECAP_MEASURES.indexOf(m) + 1}/${RECAP_MEASURES.length} ${m.label} · step ${s + 1} of 3`;
@@ -330,5 +332,5 @@ export function renderRecap(container, ctx) {
     det.append(save, msg);
     container.append(det);
   }
-  container.append(h("p", "legend", `Each measure plays in three steps: Ascot alone, Ascot within ${cohortLabel}, then Ascot within all peers. Rank 1 = best. Medians and means exclude Ascot. Figures are the same as Results Snapshot (and, for BVPS growth, the Capital tab's book value build). Keys: → or space next, ← back, P play/pause, F full screen.`));
+  container.append(h("p", "legend", `Each measure plays in three steps: Ascot alone, Ascot within ${cohortLabel}, then Ascot within the Aggregate P&C universe. Rank 1 = best. Medians and means exclude Ascot. Figures are the same as Results Snapshot (and, for BVPS growth, the Capital tab's book value build). Keys: → or space next, ← back, P play/pause, F full screen.`));
 }

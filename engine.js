@@ -76,7 +76,7 @@ function companyView(c, view, start, end, current) {
   // Coverage behind a figure: a full window when a reported YTD value is used, else the quarters with data.
   const eff = (key) => (ytdView && ytdAt(key) !== null ? end - start + 1 : qWithData);
   return {
-    qWithData, cov: { gpw: eff("gpw"), cr: eff("cr"), lr: eff("lr"), er: eff("er") },
+    qWithData, cov: { gpw: eff("gpw"), npw: eff("npw"), cr: eff("cr"), lr: eff("lr"), er: eff("er") },
     gpw: sum("gpw"), npw: sum("npw"), npe: sum("npe"), pyd: sum("pyd"), cat: sum("cat"), ni: sum("ni"), oi: sum("oi"),
     cr: ratio("cr"), lr: ratio("lr"), er: ratio("er"), pydr: ratio("pydr"), catr: ratio("catr"),
     ay: ay(false), ayx: ay(true),
@@ -99,7 +99,9 @@ export function compute(data, view) {
     const pc = (k, a, b) => (ok(k) ? pctChg(a, b) : null), pt = (k, a, b) => (ok(k) ? ptsChg(a, b) : null);
     return {
       ticker: c.ticker, name: c.name, basis: c.basis, qWithData: cur.qWithData, priorQWithData: pri.qWithData, inView,
-      gpwGrowth: pc("gpw", cur.gpw, pri.gpw),
+      // Premium growth: GPW; where a company discloses no GPW in either period (e.g. ORI, HIG), NPW growth instead, flagged as growthBasis "NPW".
+      ...(() => { const g = pc("gpw", cur.gpw, pri.gpw); if (g !== null || cur.gpw !== null || pri.gpw !== null) return { gpwGrowth: g, growthBasis: g === null ? null : "GPW" };
+        const n = pc("npw", cur.npw, pri.npw); return { gpwGrowth: n, growthBasis: n === null ? null : "NPW" }; })(),
       cr: cur.cr, crChg: pt("cr", cur.cr, pri.cr), lr: cur.lr, lrChg: pt("lr", cur.lr, pri.lr),
       catr: cur.catr, pydr: cur.pydr, er: cur.er, erChg: pt("er", cur.er, pri.er),
       ay: cur.ay, ayx: cur.ayx, oroe: cur.oroe, oroeBasis: cur.oroeBasis,
