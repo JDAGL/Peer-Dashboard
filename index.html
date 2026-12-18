@@ -237,6 +237,7 @@
           <tfoot id="foot"></tfoot>
         </table>
       </div>
+      <ol class="legend" id="cellNotes" style="margin-top:8px"></ol>
       <p class="legend">
         Same calculations as the workbook's Summary tab: ratios are % of net premiums earned (NPE), NPE-weighted across quarters; YTD and Annual use reported year-to-date figures where entered; YoY changes are in percentage points (pts).
         Coverage shows quarters with data / quarters in view; <span class="warn">amber</span> means the figure is incomplete. An <span class="warn">amber</span> YoY figure means the prior-year period has a different number of quarters filled, so the comparison is not like-for-like.
@@ -372,6 +373,7 @@ import { renderCapital } from "./capital_page.js";
 import { renderCapitalStructure } from "./capital_structure.js";
 import { renderCharts, SERIES_COLORS } from "./charts.js";
 import { renderUnderwriting } from "./underwriting.js";
+import { viewNotes } from "./notes.js";
 import { renderUniverse } from "./universe.js";
 import { renderRecap } from "./recap.js";
 
@@ -542,6 +544,9 @@ function render() {
      <tr><th data-k="name">Company${arrow("name")}</th><th data-k="basis">Basis${arrow("basis")}</th><th data-k="qWithData">Coverage${arrow("qWithData")}</th>
      ${METRICS.map((m) => `<th data-k="${m.key}">${m.label}${arrow(m.key)}</th>`).join("")}</tr>`;
 
+  const vn = viewNotes(state.data, v), noteIds = Object.keys(vn.notes).filter((id) => rows.some((r) => Object.values(vn.cells[r.ticker] || {}).some((a) => a.includes(id))));
+  const noteNo = (id) => noteIds.indexOf(id) + 1;
+  $("cellNotes").innerHTML = noteIds.map((id) => `<li>${esc(vn.notes[id])}</li>`).join("");
   const YOY = new Set(["gpwGrowth", "crChg", "lrChg", "erChg"]);
   const better = (x, y, m) => m.better === "high" ? x > y : x < y;
   $("body").innerHTML = rows.map((r) => {
@@ -553,7 +558,9 @@ function render() {
         let cls = YOY.has(m.key) && x !== null && r.priorQWithData !== r.qWithData ? "warn" : "";
         if (self && x !== null && med !== null && x !== med) cls = better(x, med, m) ? "good" : "bad";
         const dag = m.key === "oroe" && r.oroeBasis === "Calculated" ? " †" : m.key === "gpwGrowth" && r.growthBasis === "NPW" ? " ‡" : "";
-        return `<td class="${cls}">${fmt(x, m.fmt)}${dag}</td>`;
+        const ns = x === null ? [] : (vn.cells[r.ticker]?.[m.key] || []).map(noteNo).filter((k) => k > 0);
+        const sup = ns.length ? `<sup class="fn">${ns.join(",")}</sup>` : "";
+        return `<td class="${cls}">${fmt(x, m.fmt)}${dag}${sup}</td>`;
       }).join("")}</tr>`;
   }).join("");
 
