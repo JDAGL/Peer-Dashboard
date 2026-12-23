@@ -31,12 +31,13 @@ function labHex([L, A, B]) {
   const r = toSrgb(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s), g = toSrgb(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s), b = toSrgb(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s);
   return "#" + [r, g, b].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
-const MID = hexLab("#f0efec"), BLUE = [hexLab("#9ec5f4"), hexLab("#2a78d6"), hexLab("#104281")], RED = [hexLab("#f5b3ab"), hexLab("#e34948"), hexLab("#8f1d1c")];
+const dark = () => document.documentElement.classList.contains("term");
+const MID = hexLab("#f0efec"), DARK_MID = hexLab("#1c1c20"), DARK_BLUE = [hexLab("#1d3f6e"), hexLab("#2a78d6"), hexLab("#7db4f5")], DARK_RED = [hexLab("#6b2422"), hexLab("#d63c3c"), hexLab("#ff8f87")], BLUE = [hexLab("#9ec5f4"), hexLab("#2a78d6"), hexLab("#104281")], RED = [hexLab("#f5b3ab"), hexLab("#e34948"), hexLab("#8f1d1c")];
 function ramp(stops, t) { // t in 0..1 from midpoint outward
-  const pts = [MID, ...stops], x = Math.min(1, Math.max(0, t)) * (pts.length - 1), i = Math.min(pts.length - 2, Math.floor(x)), f = x - i;
+  const pts = [dark() ? DARK_MID : MID, ...stops], x = Math.min(1, Math.max(0, t)) * (pts.length - 1), i = Math.min(pts.length - 2, Math.floor(x)), f = x - i;
   return labHex(pts[i].map((v, k) => v + (pts[i + 1][k] - v) * f));
 }
-export const cellColor = (v, max) => !isNum(v) ? null : v === 0 ? "#f0efec" : ramp(v < 0 ? BLUE : RED, Math.abs(v) / max);
+export const cellColor = (v, max) => !isNum(v) ? null : v === 0 ? (dark() ? "#1c1c20" : "#f0efec") : ramp(v < 0 ? (dark() ? DARK_BLUE : BLUE) : dark() ? DARK_RED : RED, Math.abs(v) / max);
 export const inkOn = (hex) => { const n = parseInt(hex.slice(1), 16); const L = 0.2126 * toLin(n >> 16) + 0.7152 * toLin((n >> 8) & 255) + 0.0722 * toLin(n & 255); return L < 0.3 ? "#ffffff" : INK.primary; };
 function niceMax(v, kind) {
   const steps = kind === "pct" ? [0.0025, 0.005, 0.01, 0.015, 0.02, 0.03, 0.05, 0.08, 0.1] : [10, 25, 50, 100, 150, 200, 300, 500, 1000, 2000];

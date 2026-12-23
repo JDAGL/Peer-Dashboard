@@ -6,7 +6,8 @@
 <title>Performance Benchmarking · Ascot Strategy &amp; Corp Dev</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;700&family=IBM+Plex+Sans+Condensed:wght@400;600;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>try{if(localStorage.getItem("siteLook")!=="light")document.documentElement.classList.add("term")}catch(e){document.documentElement.classList.add("term")}</script>
 <script src="config.js"></script>
 <style>
   :root { --purple:#5b2a86; --navy:#23215e; --magenta:#e0007a; --line:#e3e3ea; --alt:#f6f6fa; --good:#1d7a46; --bad:#b3261e; --amber:#a15c00; }
@@ -222,6 +223,7 @@
   .primary:disabled { cursor:default; background:#6c6a99; }
   @media (prefers-reduced-motion:reduce) { button, summary { transition:none !important; } }
 </style>
+<link rel="stylesheet" href="terminal.css">
 </head>
 <body>
 
@@ -238,7 +240,8 @@
 <div id="app" class="hidden">
   <header>
     <div class="brand"><svg class="brand-logo" viewBox="0 0 292 96" role="img" aria-label="Ascot"><rect x="0" y="0" width="96" height="11" fill="#eb1b2b"/><rect x="0" y="11" width="96" height="8" fill="#f3008d"/><rect x="0" y="19" width="96" height="17" fill="#944499"/><rect x="0" y="36" width="96" height="12" fill="#124d9d"/><rect x="0" y="48" width="96" height="15" fill="#04acf5"/><rect x="0" y="63" width="96" height="14" fill="#7bc145"/><rect x="0" y="77" width="96" height="7" fill="#077f5c"/><rect x="0" y="84" width="96" height="4" fill="#f8b832"/><rect x="0" y="88" width="96" height="8" fill="#f5ae56"/><rect x="96" y="0" width="196" height="96" fill="#272169"/><text x="194" y="62" text-anchor="middle" fill="#fff" font-family="Montserrat, Arial, sans-serif" font-size="50" font-weight="500" letter-spacing="-0.5">ascot</text></svg><div class="brand-text"><p class="brand-team">Strategy &amp; Corp Dev</p><p class="brand-title">Performance Benchmarking</p></div></div>
-    <div><span class="user" id="who"></span><button class="ghost" id="signout">Sign out</button></div>
+    <form class="tm-only" id="cmd"><label for="cmdIn">&gt;</label><input id="cmdIn" autocomplete="off" spellcheck="false" aria-label="Command line" placeholder="Ticker (CB), metric (ROE), view (TTM) or HELP"><span id="cmdMsg" role="status"></span><button type="submit">GO</button></form>
+    <div class="head-right"><span class="user" id="who"></span><button class="ghost" id="lookBtn" type="button"></button><button class="ghost" id="signout">Sign out</button></div>
   </header>
   <nav id="tabs">
     <button data-tab="dash" class="on">Results Snapshot</button>
@@ -264,23 +267,27 @@
         <span style="margin-left:auto">Listing</span>
         <div class="toggle" id="listing"><button data-l="all">All</button><button data-l="us" title="Listed in the US (NYSE / Nasdaq), including Bermuda-domiciled companies">US-listed</button><button data-l="london" title="Listed on the London Stock Exchange">London-listed</button></div>
       </div>
+      <div class="dash-grid"><div class="dash-main">
+      <div class="tm-ph tm-only" id="termHead"></div>
       <div class="tablewrap">
         <table>
           <thead id="head"></thead>
           <tbody id="body"></tbody>
           <tfoot id="foot"></tfoot>
         </table>
-      </div>
+      </div></div>
+      <aside class="tm-only" id="termSide"></aside></div>
       <ol class="legend" id="cellNotes" style="margin-top:8px"></ol>
       <p class="legend">
         Same calculations as the workbook's Summary tab: ratios are % of net premiums earned (NPE), NPE-weighted across quarters; YTD and Annual use reported year-to-date figures where entered; YoY changes are in percentage points (pts).
-        Coverage shows quarters with data / quarters in view; <span class="warn">amber</span> means the figure is incomplete. An <span class="warn">amber</span> YoY figure means the prior-year period has a different number of quarters filled, so the comparison is not like-for-like.
+        <span class="tm-only">Change and growth columns: <span class="good">green</span> = better than a year ago, <span class="bad">red</span> = worse. Ascot vs median: green = better than the median, red = worse. * = incomplete, or compared with a different number of quarters. Click a company to add it to the trend, or a heading to sort and change the metric.</span>
+        <span class="lt-only">Coverage shows quarters with data / quarters in view; <span class="warn">amber</span> means the figure is incomplete. An <span class="warn">amber</span> YoY figure means the prior-year period has a different number of quarters filled, so the comparison is not like-for-like.</span>
         Ascot is pinned to the top once its tab is in the workbook; it is excluded from the averages and median and always shown whatever the listing filter. Rank: 1 = best among the companies shown (lower is better for ratios and their changes).
-        Ascot's figures are <span class="good">green</span> when better than the median and <span class="bad">red</span> when worse.
+        <span class="lt-only">Ascot's figures are <span class="good">green</span> when better than the median and <span class="bad">red</span> when worse.</span>
         US-listed = NYSE / Nasdaq (including Bermuda-domiciled companies); London-listed = Beazley, Hiscox, Lancashire, Conduit.
         † Operating ROE calculated from operating income and book value because none was reported.
         ‡ Net premiums written (NPW) growth, not gross: the company does not disclose gross premiums written. Hartford = P&amp;C written premiums; Old Republic = General Insurance / Specialty segment, excluding Title (consolidated NPW is not disclosed before 2023). Excluded from the P&amp;C Universe aggregate GPW growth.
-        Click a column heading to sort.
+        <span class="lt-only">Click a column heading to sort.</span>
       </p>
     </div>
   </section>
@@ -411,6 +418,7 @@ import { viewNotes } from "./notes.js";
 import { renderUniverse } from "./universe.js";
 import { renderRecap } from "./recap.js";
 import { initUi, whileBusy } from "./ui.js";
+import { isTerm, setTerm, renderSide, runCommand, changeClass, shortName, SHORT } from "./terminal.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -422,7 +430,7 @@ if (!cfg.SUPABASE_URL || !cfg.SUPABASE_PUBLISHABLE_KEY || cfg.SUPABASE_PUBLISHAB
 }
 const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_PUBLISHABLE_KEY);
 
-const state = { data: null, meta: null, isEditor: false, self: "", view: { type: "Quarterly", fy: null, q: null }, listing: "all", sort: null, parsed: null, tab: "dash",
+const state = { data: null, meta: null, isEditor: false, self: "", view: { type: "Quarterly", fy: null, q: null }, listing: "all", sort: null, parsed: null, tab: "dash", term: { metric: "cr", pick: null },
   charts: { metric: "cr", metricX: "gpwGrowth", picks: null, slots: {}, shape: "bars", hidden: [] },
   cap: null, capMeta: null, cst: { view: "q", asOf: null, cohort: "all", company: null, sort: null },
   sst: { asOf: null, cohort: "all", company: null, sort: null },
@@ -568,6 +576,8 @@ function render() {
   }
   if (state.self) rows.sort((a, b) => (b.ticker === state.self) - (a.ticker === state.self));
 
+  const term = isTerm();
+  if (term && !shown.some((r) => r.ticker === state.term.pick)) state.term.pick = defaultPicks().find((t) => t !== state.self && shown.some((r) => r.ticker === t)) || shown.find((r) => r.ticker !== state.self)?.ticker || null;
   const viewLabel = v.type === "Annual" ? `Annual · FY ${v.fy}`
     : v.type === "Quarterly" ? `Quarterly · Q${v.q} ${v.fy}`
     : v.type === "YTD" ? `Year to date · ${v.q === 1 ? "3" : v.q === 2 ? "6" : v.q === 3 ? "9" : "12"} months to Q${v.q} ${v.fy}`
@@ -577,7 +587,7 @@ function render() {
   $("head").innerHTML =
     `<tr><th class="grp" colspan="3"></th><th class="grp" colspan="${METRICS.length}">${esc(viewLabel + listLabel)}</th></tr>
      <tr><th data-k="name">Company${arrow("name")}</th><th data-k="basis">Basis${arrow("basis")}</th><th data-k="qWithData">Coverage${arrow("qWithData")}</th>
-     ${METRICS.map((m) => `<th data-k="${m.key}">${m.label}${arrow(m.key)}</th>`).join("")}</tr>`;
+     ${METRICS.map((m) => `<th data-k="${m.key}" title="${esc(m.label)}" class="${term && m.key === state.term.metric ? "sel" : ""}">${term ? SHORT[m.key] : m.label}${term ? arrow(m.key).trim() : arrow(m.key)}</th>`).join("")}</tr>`;
 
   const vn = viewNotes(state.data, v), noteIds = Object.keys(vn.notes).filter((id) => rows.some((r) => Object.values(vn.cells[r.ticker] || {}).some((a) => a.includes(id))));
   const noteNo = (id) => noteIds.indexOf(id) + 1;
@@ -587,7 +597,7 @@ function render() {
   $("body").innerHTML = rows.map((r) => {
     const self = r.ticker === state.self;
     const cov = `<span class="${r.qWithData < r.inView ? "warn" : ""}">${r.qWithData} / ${r.inView}</span>`;
-    return `<tr class="${self ? "self" : ""}"><td>${esc(r.name)}<span class="tk">${esc(r.ticker)}</span></td><td>${esc(r.basis)}</td><td>${cov}</td>${
+    return `<tr data-t="${esc(r.ticker)}" class="${self ? "self" : term && r.ticker === state.term.pick ? "pick" : ""}${r.qWithData < r.inView ? " inc" : ""}"><td><span class="co"><span class="nm">${esc(term ? shortName(r.name) : r.name)}</span><span class="tk">${esc(term && self ? "AGL" : r.ticker)}</span></span></td><td>${esc(r.basis)}</td><td>${cov}</td>${
       METRICS.map((m) => {
         const x = r[m.key], med = st.median[m.key];
         let cls = YOY.has(m.key) && x !== null && r.priorQWithData !== r.qWithData ? "warn" : "";
@@ -595,16 +605,23 @@ function render() {
         const dag = m.key === "oroe" && r.oroeBasis === "Calculated" ? " †" : m.key === "gpwGrowth" && r.growthBasis === "NPW" ? " ‡" : "";
         const ns = x === null ? [] : (vn.cells[r.ticker]?.[m.key] || []).map(noteNo).filter((k) => k > 0);
         const sup = ns.length ? `<sup class="fn">${ns.join(",")}</sup>` : "";
-        return `<td class="${cls}">${fmt(x, m.fmt)}${dag}${sup}</td>`;
+        if (term) cls = x === null || x === undefined ? "nil" : `${cls} ${changeClass(m.key, x)}`;
+        return `<td class="${cls}">${fmt(x, m.fmt)}${term ? dag.trim() : dag}${sup}</td>`;
       }).join("")}</tr>`;
   }).join("");
 
   const statRow = (label, obj) => `<tr><td>${label}</td><td></td><td></td>${METRICS.map((m) => `<td>${fmt(obj[m.key], m.fmt)}</td>`).join("")}</tr>`;
   $("foot").innerHTML = statRow("Average", st.mean) + statRow("Median", st.median)
     + statRow("US GAAP average", st.gaap) + statRow("IFRS 17 average", st.ifrs)
-    + (rk ? `<tr><td>${esc((shown.find((r) => r.ticker === state.self) || {}).name || "Ascot")} rank</td><td></td><td></td>${METRICS.map((m) => `<td>${rk[m.key] ? `${rk[m.key].rank} of ${rk[m.key].of}` : "–"}</td>`).join("")}</tr>` : "");
+    + (rk ? `<tr class="rank"><td>${esc((shown.find((r) => r.ticker === state.self) || {}).name || "Ascot")} rank</td><td></td><td></td>${METRICS.map((m) => `<td>${rk[m.key] ? `${rk[m.key].rank}${term ? "/" : " of "}${rk[m.key].of}` : "–"}</td>`).join("")}</tr>` : "");
+  if (term) {
+    $("termHead").innerHTML = `Results Snapshot<span>${esc(viewLabel + listLabel)} · ${shown.filter((r) => r.ticker !== state.self).length} companies${rk ? " + Ascot" : ""}</span>`;
+    const ends = validEnds(trackerAvail(state.data), "Quarterly", false).map((p) => ({ fy: FYOF(p), q: QOF(p) }));
+    renderSide($("termSide"), { data: state.data, ends, shown, st, rk, self: state.self, metric: state.term.metric, pick: state.term.pick, period: v.type === "Annual" ? `FY ${v.fy}` : `${v.type} Q${v.q} ${v.fy}`, fmt, onMetric: (k) => { state.term.metric = k; render(); } });
+  }
 }
 
+$("body").addEventListener("click", (e) => { const t = e.target.closest("tr")?.dataset.t; if (!isTerm() || !t || t === state.self) return; state.term.pick = t; render(); });
 $("viewType").addEventListener("click", (e) => { const t = e.target.dataset.t; if (!t) return; state.view.type = t; renderControls(); render(); });
 $("fy").addEventListener("change", (e) => { state.view.fy = +e.target.value; renderControls(); render(); });
 $("q").addEventListener("change", (e) => { state.view.q = +e.target.value; render(); });
@@ -613,6 +630,7 @@ $("head").addEventListener("click", (e) => {
   const m = METRICS.find((x) => x.key === k);
   const first = m ? (m.better === "high" ? -1 : 1) : 1;
   state.sort = state.sort?.key === k ? { key: k, dir: -state.sort.dir } : { key: k, dir: first };
+  if (m) state.term.metric = k;
   render();
 });
 $("listing").addEventListener("click", (e) => { const l = e.target.dataset.l; if (!l) return; state.listing = l; renderControls(); render(); });
@@ -872,9 +890,9 @@ $("publish").addEventListener("click", async () => {
 });
 
 // ---------- Tabs and login ----------
-$("tabs").addEventListener("click", (e) => {
-  const t = e.target.dataset.tab; if (!t) return;
-  state.tab = t;
+$("tabs").addEventListener("click", (e) => { const t = e.target.dataset.tab; if (t) showTab(t); });
+function showTab(t) {
+  state.tab = t; document.documentElement.dataset.tab = t;
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
   ["dash", "charts", "recap", "univ", "uw", "reserving", "capstr", "capital", "upload"].forEach((id) => $(id).classList.toggle("hidden", t !== id));
   if (t === "dash" && state.data) { renderControls(); render(); }
@@ -886,7 +904,27 @@ $("tabs").addEventListener("click", (e) => {
   if (t === "recap") renderRecapTab();
   if (t === "upload") loadHistory();
   if (t === "reserving") renderReservingTab();
+}
+
+// ---------- Look (terminal / light) and command line ----------
+const lookLabel = () => { $("lookBtn").textContent = isTerm() ? "Light view" : "Terminal view"; };
+function setLook(on) { if (state.tab === "recap") renderRecap._stop?.(); setTerm(on); lookLabel(); showTab(state.tab); }
+$("lookBtn").addEventListener("click", () => setLook(!isTerm())); lookLabel();
+document.documentElement.dataset.tab = state.tab;
+$("cmd").addEventListener("submit", (e) => {
+  e.preventDefault(); const raw = $("cmdIn").value; $("cmdIn").value = "";
+  if (!state.data) { $("cmdMsg").textContent = "No data loaded yet"; return; }
+  const tabs = () => [...document.querySelectorAll("#tabs button:not(.hidden)")];
+  $("cmdMsg").textContent = runCommand(raw, {
+    tabs, light: () => setLook(false),
+    showTab: (i) => { showTab(tabs()[i].dataset.tab); window.scrollTo(0, 0); return ""; },
+    view: (type) => { if (state.tab === "reserving" || state.tab === "upload") return "This tab has no view setting"; state.view.type = type; showTab(state.tab); return ""; },
+    hasCompany: (c) => c !== state.self && state.data.companies.some((x) => x.ticker === c),
+    company: (c) => { if (LONDON.has(c) ? state.listing === "us" : state.listing === "london") state.listing = "all"; state.term.pick = c; showTab("dash"); return `${state.data.companies.find((x) => x.ticker === c).name} added to trend`; },
+    metric: (k, name) => { const m = METRICS.find((x) => x.key === k); state.term.metric = k; state.sort = { key: k, dir: m.better === "high" ? -1 : 1 }; showTab("dash"); return `Sorted by ${name}`; },
+  });
 });
+let sideTimer; window.addEventListener("resize", () => { clearTimeout(sideTimer); sideTimer = setTimeout(() => { if (state.tab === "dash" && state.data && isTerm()) render(); }, 200); });
 
 let started = false;
 async function show(session) {

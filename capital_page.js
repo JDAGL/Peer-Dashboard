@@ -242,7 +242,7 @@ export function renderCapital(container, cap, st, onState) {
     const head = h("div", "trend-head"); head.append(h("h3", null, `Operating ROE over time · ${cap.names[t] || t}`));
     const sel = h("select"); cap.tickers.slice().sort((a, b) => (cap.names[a] || a).localeCompare(cap.names[b] || b)).forEach((x) => { const o = h("option", null, `${cap.names[x] || x} (${x})`); o.value = x; if (x === t) o.selected = true; sel.append(o); });
     sel.addEventListener("change", () => { st.company = sel.value; onState(); }); head.append(sel); card.append(head);
-    card.append(h("p", "viz-sub", `${ttm ? "Trailing twelve months" : per === "q" ? "Each quarter annualized" : per === "fy" ? "Each full year" : "Year to date at each quarter, annualized"} · bars = components, black line = operating ROE, dashed = median operating ROE${COMPANY_NOTES[t] ? " · " + COMPANY_NOTES[t] : ""}`));
+    card.append(h("p", "viz-sub", `${ttm ? "Trailing twelve months" : per === "q" ? "Each quarter annualized" : per === "fy" ? "Each full year" : "Year to date at each quarter, annualized"} · bars = components, ${document.documentElement.classList.contains("term") ? "white" : "black"} line = operating ROE, dashed = median operating ROE${COMPANY_NOTES[t] ? " · " + COMPANY_NOTES[t] : ""}`));
     const ser = cap.periods.filter((p) => p <= asOf && (per !== "fy" || p % 4 === 0)).map((p) => ({ p, m: get(t, p), med: median(cap.tickers.filter((x) => x !== SELF && (!coh || coh.tickers.includes(x))).map((x) => get(x, p)?.std_oroe)) })).filter((s) => s.m && s.m.has);
     if (ser.length) {
       const W = Math.max(card.clientWidth || 1100, 760) - 40, H = 300, L = 56, R = 20, T = 12, B = 30;

@@ -7,6 +7,7 @@ import { COHORTS } from "./reserves_summary.js";
 
 const isNum = (v) => typeof v === "number" && !isNaN(v);
 const N0 = (v) => (isNum(v) ? v : 0);
+const INKNAME = () => document.documentElement.classList.contains("term") ? "white" : "black";
 const INK = { primary: "#0b0b0b", secondary: "#52514e", muted: "#898781", grid: "#e1e0d9", axis: "#c3c2b7" };
 const SELF = "ASCOT";
 const h = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
@@ -330,7 +331,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
     const head = h("div", "trend-head"); head.append(h("h3", null, `Capital returned to shareholders · ${perLab}`));
     const sl = h("label", "muted", "Sort by "), sel = h("select"); DSORTS.forEach((x) => { const o = h("option", null, x.label); o.value = x.k; if (x.k === ds.k) o.selected = true; sel.append(o); });
     sel.addEventListener("change", () => { st.depSort = sel.value; onState(); }); sl.append(sel); head.append(sl); card.append(head);
-    card.append(h("p", "viz-sub", "Dividends and buybacks to the right, equity issued (including stock compensation) to the left; the black marker is net capital returned. All % of average common equity ex-AOCI, annualized. Operating ROE is shown alongside for context: net returned below ROE means capital was kept. Payout = net returned ÷ operating income. ‡ = net income used where no operating measure is published. Click a company for its trend."));
+    card.append(h("p", "viz-sub", "Dividends and buybacks to the right, equity issued (including stock compensation) to the left; the " + INKNAME() + " marker is net capital returned. All % of average common equity ex-AOCI, annualized. Operating ROE is shown alongside for context: net returned below ROE means capital was kept. Payout = net returned ÷ operating income. ‡ = net income used where no operating measure is published. Click a company for its trend."));
     const fl = tickers.map((t) => ({ t, f: flowAt(t) })).filter((r) => r.f).map((r) => ({ t: r.t, m: calc(r.f) }));
     const flag = Object.fromEntries(fl.map((r) => [r.t, (r.m.lag ? ` (${r.m.lag})` : "") + (r.m.niBase ? " ‡" : "")]));
     const dnm = (t) => (cap.names[t] || (t === SELF ? "Ascot Group" : t)) + (flag[t] || "");
@@ -430,7 +431,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
     // heat map: total returned (TTM) as % of average equity, by quarter
     {
       const hc = h("div", "viz-card");
-      hc.append(h("h3", null, "Capital returned by quarter · dividends + buybacks, TTM, % of average equity ex-AOCI"), h("p", "viz-sub", "Each cell is the trailing twelve months to that quarter-end (half-years for London). Darker = more returned. Blank = not enough data; blanks are never counted as zero."));
+      hc.append(h("h3", null, "Capital returned by quarter · dividends + buybacks, TTM, % of average equity ex-AOCI"), h("p", "viz-sub", "Each cell is the trailing twelve months to that quarter-end (half-years for London). " + (INKNAME() === "white" ? "Brighter" : "Darker") + " = more returned. Blank = not enough data; blanks are never counted as zero."));
       const ps = cap.periods.filter((p) => p <= asOf && p >= cap.firstP + 4);
       const ttmRet = (t, e) => { const s = e - 3, open = balAt(t, s - 1); if (!open) return null; let dv = 0, bb = 0, qn = 0, last = null;
         for (let p = s; p <= e; p++) { const r = cap.by[`${t}|${p}`]; if (r && isNum(r.qc) && isNum(r.ce)) { if (!isNum(r.cdiv) || !isNum(r.buyb)) return null; dv += r.cdiv; bb += r.buyb; qn += r.qc; last = r; } }
@@ -438,11 +439,12 @@ export function renderCapitalStructure(container, cap, st, onState) {
       const hrows = tickers.map((t) => ({ t, v: ps.map((p) => ttmRet(t, p)) })).filter((r) => r.v.some(isNum));
       hrows.sort((a, b) => (b.t === SELF) - (a.t === SELF) || N0(b.v[b.v.length - 1] ?? b.v[b.v.length - 2]) - N0(a.v[a.v.length - 1] ?? a.v[a.v.length - 2]));
       const allv = hrows.flatMap((r) => r.v).filter(isNum).sort((a, b) => a - b), top = allv.length ? allv[Math.floor(allv.length * 0.95)] : 0.1;
-      const shade = (v) => { const k = Math.max(0, Math.min(1, v / (top || 0.1))); const c0 = [239, 244, 252], c1 = [21, 64, 140]; return `rgb(${c0.map((a, i) => Math.round(a + (c1[i] - a) * k)).join(",")})`; };
+      const dark = document.documentElement.classList.contains("term");
+      const shade = (v) => { const k = Math.max(0, Math.min(1, v / (top || 0.1))); const c0 = dark ? [24, 28, 38] : [239, 244, 252], c1 = dark ? [125, 180, 245] : [21, 64, 140]; return `rgb(${c0.map((a, i) => Math.round(a + (c1[i] - a) * k)).join(",")})`; };
       const tb = h("table", "heat"), tr0 = h("tr"); tr0.append(h("th", "heat-co", "Company")); ps.forEach((p) => tr0.append(h("th", null, plabel(p)))); const th = h("thead"); th.append(tr0); tb.append(th);
       const bd = h("tbody");
       hrows.forEach((r) => { const tr = h("tr"); const c = h("td", "heat-co"); c.append(h("span", null, cap.names[r.t] || r.t), h("span", "tk", r.t)); tr.append(c);
-        r.v.forEach((v) => { const td = h("td", "heat-cell" + (isNum(v) ? "" : " na"), isNum(v) ? (v * 100).toFixed(1) : ""); if (isNum(v)) { td.style.background = shade(v); td.style.color = v / (top || 0.1) > 0.55 ? "#fff" : "#0b0b0b"; td.style.cursor = "default"; } tr.append(td); }); bd.append(tr); });
+        r.v.forEach((v) => { const td = h("td", "heat-cell" + (isNum(v) ? "" : " na"), isNum(v) ? (v * 100).toFixed(1) : ""); if (isNum(v)) { td.style.background = shade(v); td.style.color = (dark ? v / (top || 0.1) < 0.62 : v / (top || 0.1) > 0.55) ? "#fff" : "#0b0b0b"; td.style.cursor = "default"; } tr.append(td); }); bd.append(tr); });
       tb.append(bd); const wrap = h("div", "heat-wrap"); wrap.append(tb); hc.append(wrap);
       if (!hrows.some((r) => r.t === SELF)) hc.append(h("p", "viz-note", "Ascot Group: no capital data yet."));
       container.append(hc);
@@ -478,7 +480,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
     const brows = tickers.map((t) => ({ t, m: getBAsOf(t) })).filter((r) => r.m && r.m.has && isNum(r.m.cdiv) && isNum(r.m.buyb));
     const blag = Object.fromEntries(brows.filter((r) => r.m.lag).map((r) => [r.t, r.m.lag]));
     const bnm = (t) => (cap.names[t] || t) + (blag[t] ? ` (${blag[t]})` : "");
-    card.append(h("p", "viz-sub", `${perLab} · change in ${tang ? "tangible common equity" : "common equity"} as % of opening ${tang ? "tangible equity" : "equity"}. Bars = sources and uses; black dot = ${tang ? "tangible equity" : "equity"} growth; ring = ${tang ? "tangible book value" : "book value"} per share growth plus dividends. Where a company has no operating income measure, the blue segment is net income.`));
+    card.append(h("p", "viz-sub", `${perLab} · change in ${tang ? "tangible common equity" : "common equity"} as % of opening ${tang ? "tangible equity" : "equity"}. Bars = sources and uses; ${INKNAME()} dot = ${tang ? "tangible equity" : "equity"} growth; ring = ${tang ? "tangible book value" : "book value"} per share growth plus dividends. Where a company has no operating income measure, the blue segment is net income.`));
     const list = [...brows].sort((a, b) => (b.t === SELF) - (a.t === SELF) || N0(psg(b.m) ?? total(b.m)) - N0(psg(a.m) ?? total(a.m)));
     if (list.length) {
       const W = Math.max(card.clientWidth || 1100, 760) - 40, rowH = 26, left = 230, right = 150, top = 22, H = top + list.length * rowH + 28;
@@ -544,7 +546,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
     const head = h("div", "trend-head"); head.append(h("h3", null, `Capital over time · ${cap.names[t] || t}`));
     const sel = h("select"); cap.tickers.slice().sort((a, b) => (cap.names[a] || a).localeCompare(cap.names[b] || b)).forEach((x) => { const o = h("option", null, `${cap.names[x] || x} (${x})`); o.value = x; if (x === t) o.selected = true; sel.append(o); });
     sel.addEventListener("change", () => { st.company = sel.value; onState(); }); head.append(sel); card.append(head);
-    card.append(h("p", "viz-sub", `$ in millions at each period-end up to ${plabel(asOf)} · bars = debt, preferred and common equity (split into tangible equity ex-AOCI, goodwill and intangibles, and AOCI); black line = tangible BVPS (right-hand scale).${TBV_NOTES[t] ? " " + TBV_NOTES[t] : ""}`));
+    card.append(h("p", "viz-sub", `$ in millions at each period-end up to ${plabel(asOf)} · bars = debt, preferred and common equity (split into tangible equity ex-AOCI, goodwill and intangibles, and AOCI); ${INKNAME()} line = tangible BVPS (right-hand scale).${TBV_NOTES[t] ? " " + TBV_NOTES[t] : ""}`));
     const ser = cap.periods.filter((p) => p <= asOf).map((p) => ({ p, m: balanceAt(cap, t, p) })).filter((s) => s.m && isNum(s.m.capital) && isNum(s.m.gwi));
     if (ser.length) {
       const W = Math.max(card.clientWidth || 1100, 760) - 40, H = 300, L = 70, R = 60, T = 12, B = 30;
