@@ -187,6 +187,40 @@
   #loginForm::before { content:""; display:block; height:6px; margin:0 -32px 28px; background:var(--stripes); }
   #loginForm .brand { margin-bottom:28px; flex-direction:column; align-items:flex-start; gap:14px; } #loginForm .brand-logo { height:48px; }
   #loginForm .brand-text { border-left:0; padding-left:0; } #loginForm .brand-team { font-size:26px; white-space:nowrap; } #loginForm .brand-title { font-size:11px; letter-spacing:1.8px; }
+  /* ---------- Interface polish: corners, hover, press, focus, busy ---------- */
+  :root { --r:6px; --hover:#eeedf7; --ring:#04acf5; }
+  .primary, .ghost, .card, .viz-card, .tile, .empty, .tablewrap, .recap-stage, .picker summary, .picker-body, .picker-actions button, .viz-tip, #loginForm,
+  .controls select, .trend-head select, #loginForm input, .recap-edit-row textarea, .recap-edit-row input { border-radius:var(--r); }
+  .recap-stage:fullscreen { border-radius:0; }
+  #loginForm { overflow:hidden; }
+  .toggle { border-radius:var(--r); }
+  .toggle button:first-child { border-radius:5px 0 0 5px; } .toggle button:last-child { border-radius:0 5px 5px 0; }
+
+  .primary, .ghost, .toggle button, nav button, .picker summary, .picker-actions button, .chip button { transition:background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out; }
+  @media (hover:hover) {
+    .primary:enabled:hover { background:#34327a; }
+    .ghost:enabled:hover, .toggle button:not(.on):hover, .picker summary:hover, .picker-actions button:hover { background:var(--hover); }
+    nav button:not(.on):hover { color:var(--navy); border-color:#c9c7de; }
+    .chip button:hover { color:var(--navy); background:var(--hover); }
+    .controls select:hover, .trend-head select:hover { border-color:var(--navy); }
+    #head th[data-k]:hover, th[style*="cursor: pointer"]:hover { background:#34327a; }
+    table:not(.heat) tbody tr:hover td { background:var(--hover); }
+    tr.self:hover td { background:#d5e9f9 !important; }
+  }
+  .primary:enabled:active { background:#17153f; }
+  .ghost:enabled:active, .toggle button:not(.on):active, .picker summary:active, .picker-actions button:active, .chip button:active { background:#dcdaec; }
+  nav button:active { color:var(--magenta); }
+
+  button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
+  .toggle button:focus-visible { position:relative; z-index:1; }
+  th:focus-visible { outline:3px solid var(--ring); outline-offset:-3px; }
+
+  .chip button { min-width:28px; min-height:28px; margin:-4px -5px -4px -3px; border-radius:14px; }
+  .busy-btn { display:inline-grid; place-items:center; } .busy-btn.hidden { display:none; }
+  .busy-btn > span { grid-area:1 / 1; } .busy-btn > .busy, .busy-btn[aria-busy="true"] > .idle { visibility:hidden; }
+  .busy-btn[aria-busy="true"] > .busy { visibility:visible; }
+  .primary:disabled { cursor:default; background:#6c6a99; }
+  @media (prefers-reduced-motion:reduce) { button, summary { transition:none !important; } }
 </style>
 </head>
 <body>
@@ -196,7 +230,7 @@
     <div class="brand login-brand"><svg class="brand-logo" viewBox="0 0 292 96" role="img" aria-label="Ascot"><rect x="0" y="0" width="96" height="11" fill="#eb1b2b"/><rect x="0" y="11" width="96" height="8" fill="#f3008d"/><rect x="0" y="19" width="96" height="17" fill="#944499"/><rect x="0" y="36" width="96" height="12" fill="#124d9d"/><rect x="0" y="48" width="96" height="15" fill="#04acf5"/><rect x="0" y="63" width="96" height="14" fill="#7bc145"/><rect x="0" y="77" width="96" height="7" fill="#077f5c"/><rect x="0" y="84" width="96" height="4" fill="#f8b832"/><rect x="0" y="88" width="96" height="8" fill="#f5ae56"/><rect x="96" y="0" width="196" height="96" fill="#272169"/><text x="194" y="62" text-anchor="middle" fill="#fff" font-family="Montserrat, Arial, sans-serif" font-size="50" font-weight="500" letter-spacing="-0.5">ascot</text></svg><div class="brand-text"><p class="brand-team">Strategy &amp; Corp Dev</p><p class="brand-title">Performance Benchmarking</p></div></div>
     <label>Email <input type="email" id="email" required autocomplete="username"></label>
     <label>Password <input type="password" id="password" required autocomplete="current-password"></label>
-    <button class="primary" type="submit">Sign in</button>
+    <button class="primary busy-btn" type="submit" id="signin"><span class="idle">Sign in</span><span class="busy">Signing in…</span></button>
     <p id="loginMsg" class="msg"></p>
   </form>
 </div>
@@ -351,7 +385,7 @@
       <input type="file" id="file" accept=".xlsx,.xlsm">
       <p class="sub" style="margin-top:10px">Choose either workbook: the <b>P&amp;C Financials Tracker</b> (Results Snapshot and Snapshot Charts) or the <b>P&amp;C Reserve Development Components</b> workbook (Reserving Detail) or the <b>Capital &amp; ROE</b> workbook (Capital and Returns). The site recognises which one it is. The file is read in your browser and only its figures are saved.</p>
       <div id="preview"></div>
-      <button class="primary hidden" id="publish">Publish to dashboard</button>
+      <button class="primary busy-btn hidden" id="publish"><span class="idle">Publish to dashboard</span><span class="busy">Publishing…</span></button>
       <p id="upMsg" class="msg"></p>
     </div>
     <div class="card">
@@ -376,6 +410,7 @@ import { renderUnderwriting } from "./underwriting.js";
 import { viewNotes } from "./notes.js";
 import { renderUniverse } from "./universe.js";
 import { renderRecap } from "./recap.js";
+import { initUi, whileBusy } from "./ui.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -823,10 +858,13 @@ $("file").addEventListener("change", async (e) => {
 });
 $("publish").addEventListener("click", async () => {
   if (!state.parsed) return;
-  $("publish").disabled = true; $("upMsg").textContent = "";
-  const { data: u } = await sb.auth.getUser();
-  const { error } = await sb.from("dash_uploads").insert({ file_name: state.parsed.fileName, uploaded_by_email: u.user?.email, data: state.parsed });
-  $("publish").disabled = false;
+  $("upMsg").textContent = "";
+  const error = await whileBusy($("publish"), async () => {
+    try {
+      const { data: u } = await sb.auth.getUser();
+      return (await sb.from("dash_uploads").insert({ file_name: state.parsed.fileName, uploaded_by_email: u.user?.email, data: state.parsed })).error;
+    } catch (err) { return err; }
+  });
   if (error) { $("upMsg").textContent = "Upload failed: " + error.message; return; }
   $("publish").classList.add("hidden"); $("file").value = "";
   $("preview").innerHTML = `<p class="ok">Published. ${state.parsed.kind === "reserves" ? "Reserving Detail now shows" : state.parsed.kind === "capital" ? "The Capital and Returns tabs now show" : "Results Snapshot and Snapshot Charts now show"} this file.</p>`;
@@ -862,9 +900,13 @@ async function show(session) {
 }
 $("loginForm").addEventListener("submit", async (e) => {
   e.preventDefault(); $("loginMsg").textContent = "";
-  const { error } = await sb.auth.signInWithPassword({ email: $("email").value.trim(), password: $("password").value });
+  const error = await whileBusy($("signin"), async () => {
+    try { return (await sb.auth.signInWithPassword({ email: $("email").value.trim(), password: $("password").value })).error; }
+    catch (err) { return err; }
+  });
   if (error) $("loginMsg").textContent = error.message;
 });
+initUi($("app"));
 $("signout").addEventListener("click", () => sb.auth.signOut());
 sb.auth.onAuthStateChange((_e, session) => setTimeout(() => show(session), 0));
 </script>
