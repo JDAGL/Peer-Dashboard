@@ -194,9 +194,11 @@ export function buildCapital(data) {
     const tce_open = isNum(ce_open) && isNum(gwi_open) ? ce_open - gwi_open : null;
     const bvps = isNum(r.shares) && r.shares !== 0 ? r.ce / r.shares : null;
     const bvps_open = isNum(ce_open) && isNum(sh_open) && sh_open !== 0 ? ce_open / sh_open : null;
-    const tbvps = isNum(tce) && isNum(r.shares) && r.shares !== 0 ? tce / r.shares : null;
+    // standardized tangible book value per share: the company's book value per share x tangible / common equity (mirrors Calc BB); shares only if no per-share figure
+    const tps = (rep, c, tc, s) => (!isNum(tc) ? null : isNum(rep) && isNum(c) && c !== 0 ? (rep * tc) / c : isNum(s) && s !== 0 ? tc / s : null);
+    const tbvps = tps(r.bvps_rep, r.ce, tce, r.shares), tbvps_open = tps(prior(t, p, "bvps_rep"), ce_open, tce_open, sh_open);
     return (bvCache[key] = bvOut(r, { ce_open, dce, ni: r.ni, opinc: r.opinc, daoci, cdiv: r.cdiv, buyb: r.buyb, oth_amt, tce, tce_open, dgwi: isNum(tce_open) && isNum(r.gwi) ? r.gwi - gwi_open : null,
-      bvps, bvps_open, tbvps, tbvps_open: isNum(tce_open) && isNum(sh_open) && sh_open !== 0 ? tce_open / sh_open : null, dps: r.dps,
+      bvps, bvps_open, tbvps, tbvps_open, dps: r.dps,
       k_g_rep: r.g_rep, oeq_rep: r.oeq_rep }));
   }
   function bvOut(r, a) {
@@ -240,9 +242,10 @@ export function buildCapital(data) {
     const oth_amt = isNum(ni) ? dce - ni - N(daoci) + N(cdiv) + N(buyb) : null;
     const tce = isNum(last.gwi) ? last.ce - last.gwi : null, tce_open = isNum(open.gwi) ? open.ce - open.gwi : null;
     const sh = (r) => (isNum(r.shares) && r.shares !== 0 ? r.shares : null);
+    const tps = (r, tc) => (!isNum(tc) ? null : isNum(r.bvps_rep) && r.ce ? (r.bvps_rep * tc) / r.ce : sh(r) ? tc / sh(r) : null);
     const out = bvOut(last, { ce_open: open.ce, dce, ni, opinc, daoci, cdiv, buyb, oth_amt, tce, tce_open, dgwi: isNum(tce) && isNum(tce_open) ? last.gwi - open.gwi : null,
       bvps: sh(last) ? last.ce / sh(last) : null, bvps_open: sh(open) ? open.ce / sh(open) : null,
-      tbvps: sh(last) && isNum(tce) ? tce / sh(last) : null, tbvps_open: sh(open) && isNum(tce_open) ? tce_open / sh(open) : null, dps, k_g_rep: null, oeq_rep: null });
+      tbvps: tps(last, tce), tbvps_open: tps(open, tce_open), dps, k_g_rep: null, oeq_rep: null });
     out.openP = openP; return out;
   }
   const bvTtm = (t, e) => bvSpan(t, e - 4, e);
