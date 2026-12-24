@@ -69,6 +69,13 @@ export function buildCapital(data, tracker) {
   const psEnd = (t, p) => tAt(t, p, "bvps") ?? psCalc(by[`${t}|${p}`]);
   // As an opening or year-earlier figure: the restated balance where the capital workbook has one (London 4Q21, IFRS 17).
   const psBase = (t, p) => trk[t]?.base?.[p - fy0 * 4]?.bvps ?? psEnd(t, p);
+  // The company's own published operating ROE for the view (reference only), as beside Operating ROE on Results Snapshot.
+  const coCache = {};
+  const coRoe = (t, p, per) => {
+    if (!tracker) return per === "q" ? by[`${t}|${p}`]?.oroe_rep ?? null : null;
+    const rows = (coCache[`${per}|${p}`] ||= compute(tracker, { type: { q: "Quarterly", ttm: "TTM", ytd: "YTD", fy: "Annual" }[per], fy: Math.floor((p - 1) / 4), q: ((p - 1) % 4) + 1 }).rows);
+    return rows.find((r) => r.ticker === t)?.oroeCo ?? null;
+  };
   // Inputs to operating ROE: the two workbooks round differently (522.55 vs 522.6), so where they agree the tracker's figure is
   // used and the displayed ROE is identical to the last decimal on every tab.
   const same = (t, p, k, v) => { const x = tAt(t, p, k); return isNum(x) && isNum(v) && Math.abs(x - v) <= 0.5 ? x : v; };
@@ -298,5 +305,5 @@ export function buildCapital(data, tracker) {
   }
   const deals = data.deals || [];
   const hasAcq = deals.length > 0 || data.rows.some((r) => isNum(r.acq_cash) || isNum(r.acq_sh));
-  return { tickers, names, periods, psEnd, psBase, psCalc, bvpsYoY, quarter, ttm, ytd, flags, by, bvq, bvTtm, bvYtd, bvCum, firstP, deals, hasAcq };
+  return { tickers, names, periods, psEnd, psBase, psCalc, bvpsYoY, coRoe, quarter, ttm, ytd, flags, by, bvq, bvTtm, bvYtd, bvCum, firstP, deals, hasAcq };
 }

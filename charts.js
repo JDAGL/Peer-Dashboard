@@ -136,7 +136,8 @@ function ranking(container, data, view, mKey, self, shape, hidden) {
     }
     const show = (e) => showTip(e, [{ value: fmt(r[mKey], m.fmt), label: m.label, color: isSelf ? SELF : SERIES[0] },
       ...(isNum(med) ? [{ value: fmt(med, m.fmt), label: "Median", dash: true }] : []),
-      { value: rankNo[i] ? `${rankNo[i]} of ${k}` : "Not ranked", label: rankNo[i] ? (hidden.length ? "Rank among shown" : "Rank") : "part-period figure" }], `${r.name} (${r.ticker})`);
+      { value: rankNo[i] ? `${rankNo[i]} of ${k}` : "Not ranked", label: rankNo[i] ? (hidden.length ? "Rank among shown" : "Rank") : "part-period figure" },
+      ...(mKey === "oroe" && isNum(r.oroeCo) ? [{ value: fmt(r.oroeCo, "pct"), label: "Company-reported, own definition" }] : [])], `${r.name} (${r.ticker})`);
     g.addEventListener("pointermove", show); g.addEventListener("pointerleave", hideTip);
     g.addEventListener("focus", (e) => { const b = g.getBoundingClientRect(); show({ clientX: b.left + x(r[mKey]), clientY: b.top }); });
     g.addEventListener("blur", hideTip);
@@ -154,7 +155,7 @@ function ranking(container, data, view, mKey, self, shape, hidden) {
   if (hidden.length) { const p = document.createElement("p"); p.className = "viz-note"; p.textContent = `Showing ${have.length + missing.length} of ${all.length} companies. Median uses all companies.`; c.appendChild(p); }
   if (partial.length) { const p = document.createElement("p"); p.className = "viz-note"; p.textContent = "* Covers fewer quarters than the view, so it is not ranked or counted in the median."; c.appendChild(p); }
   if (missing.length) { const p = document.createElement("p"); p.className = "viz-note"; p.textContent = `No data: ${missing.map((r) => r.ticker).join(", ")}`; c.appendChild(p); }
-  tableView(c, ["Rank", "Company", m.label], have.map((r, i) => [rankNo[i] ? String(rankNo[i]) : "–", `${r.name} (${r.ticker})`, fmt(r[mKey], m.fmt)]));
+  tableView(c, ["Rank", "Company", m.label, ...(mKey === "oroe" ? ["Company-reported, own definition"] : [])], have.map((r, i) => [rankNo[i] ? String(rankNo[i]) : "–", `${r.name} (${r.ticker})`, fmt(r[mKey], m.fmt), ...(mKey === "oroe" ? [fmt(r.oroeCo, "pct")] : [])]));
 }
 
 // ---------- 2. trend lines ----------

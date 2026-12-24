@@ -62,7 +62,7 @@ export function buildRecapData(data, cap, view, self) {
       const v = isNum(src[key]) ? src[key] : null, half = view.type === "Quarterly" && m.k !== "bvps" && HALF.has(r.ticker) && !lag && isNum(v);
       let v2 = null;
       if (m.k === "bvps" && cap && isNum(v)) { const b = cap.bvTtm(r.ticker, lag ? pidx - 1 : pidx), b0 = src.prior.bvpsBase; if (b && isNum(b.dps) && b0) v2 = v + b.dps / b0; }
-      items.push({ t: r.ticker, name: r.name, v, v2, lag, half, net: m.k === "gpwGrowth" && src.growthBasis === "NPW", cnt: !lag && counts(r, key) });
+      items.push({ t: r.ticker, name: r.name, v, v2, lag, half, co: m.k === "oroe" ? src.oroeCo : null, net: m.k === "gpwGrowth" && src.growthBasis === "NPW", cnt: !lag && counts(r, key) });
     }
     const selfItem = items.find((x) => x.t === self) || { t: self || "ASCOT", name: "Ascot Group", v: null };
     selfItem.name = "Ascot Group";
@@ -277,6 +277,11 @@ export function renderRecap(container, ctx) {
     if (shown.some((x) => x.half)) flags.push("† half-year figure");
     if (shown.some((x) => x.net)) flags.push("‡ net premiums written growth (gross not disclosed; Old Republic excludes Title)");
     if (s > 0 && shown.some((x) => isNum(x.v) && (x.v > target.dom[1] || x.v < target.dom[0]))) flags.push("Bars with a white break run past the chart edge; labels show the actual value");
+    // Operating ROE: name the companies whose own published figure is a point or more away from ours.
+    if (m.k === "oroe") {
+      const off = (s === 0 ? [d.self] : shown).filter((x) => isNum(x.v) && isNum(x.co) && Math.abs(x.v - x.co) >= 0.01).sort((a, b) => Math.abs(b.v - b.co) - Math.abs(a.v - a.co));
+      if (off.length) flags.push(`Companies' own published figures, where 1 point or more away: ${off.map((x) => `${x.name} ${pct(x.co)}`).join(", ")} (own definitions)`);
+    }
     legendEl.textContent = flags.join(" · ");
     counter.textContent = `${RECAP_MEASURES.indexOf(m) + 1}/${RECAP_MEASURES.length} ${m.label} · step ${s + 1} of 3`;
   }

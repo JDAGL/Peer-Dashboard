@@ -67,6 +67,7 @@
   th:first-child { z-index:1; min-width:200px; }
   td { padding:8px 9px; text-align:right; border-bottom:1px solid var(--line); white-space:nowrap; background:#fff; }
   tbody tr:nth-child(even) td { background:var(--alt); }
+  td.co-roe { color:#6b6a72; } .term td.co-roe { color:#a9a9b0 !important; }
   td .tk { color:#777; font-size:11px; display:block; }
   tr.self td { background:#e8f3fc !important; font-weight:bold; }
   tfoot td { font-weight:bold; background:#fff; }
@@ -285,7 +286,8 @@
         Ascot is pinned to the top once its tab is in the workbook; it is excluded from the averages and median and always shown whatever the listing filter. Rank: 1 = best among the companies shown (lower is better for ratios and their changes).
         <span class="lt-only">Ascot's figures are <span class="good">green</span> when better than the median and <span class="bad">red</span> when worse.</span>
         US-listed = NYSE / Nasdaq (including Bermuda-domiciled companies); London-listed = Beazley, Hiscox, Lancashire, Conduit.
-        Operating ROE = annualized operating income ÷ average common equity, the same formula for every company and on every tab; companies' own published ROEs are not used because their definitions differ. Blank where any quarter in the view is missing.
+        Operating ROE = annualized operating income ÷ average common equity, the same formula for every company and on every tab; blank where any quarter in the view is missing. Operating income itself follows each company's own definition.
+        Company-reported ROE = the operating ROE each company publishes for the same period, shown for reference and never ranked or averaged. It can differ from ours: Travelers, Chubb, AIG, Hartford, CNA, American Financial, Everest and SiriusPoint leave unrealized investment gains and losses out of equity; Hiscox and James River use tangible equity; W. R. Berkley and Old Republic use beginning-of-year equity. Blank where none is published for the period.
         Averages, medians and ranks count only companies with every quarter of the view filled.
         ‡ Net premiums written (NPW) growth, not gross: the company does not disclose gross premiums written. Hartford = P&amp;C written premiums; Old Republic = General Insurance / Specialty segment, excluding Title (consolidated NPW is not disclosed before 2023). Excluded from the P&amp;C Universe aggregate GPW growth.
         <span class="lt-only">Click a column heading to sort.</span>
@@ -415,6 +417,7 @@ import { renderCapital } from "./capital_page.js";
 import { renderCapitalStructure } from "./capital_structure.js";
 import { renderCharts, SERIES_COLORS } from "./charts.js";
 import { renderUnderwriting } from "./underwriting.js";
+import { COMPANY_ROE_BASIS } from "./roe.js";
 import { viewNotes } from "./notes.js";
 import { renderUniverse } from "./universe.js";
 import { renderRecap } from "./recap.js";
@@ -584,9 +587,9 @@ function render() {
   const listLabel = state.listing === "us" ? " · US-listed" : state.listing === "london" ? " · London-listed" : "";
   const arrow = (k) => state.sort?.key === k ? (state.sort.dir > 0 ? " ▲" : " ▼") : "";
   $("head").innerHTML =
-    `<tr><th class="grp" colspan="3"></th><th class="grp" colspan="${METRICS.length}">${esc(viewLabel + listLabel)}</th></tr>
+    `<tr><th class="grp" colspan="3"></th><th class="grp" colspan="${METRICS.length + 1}">${esc(viewLabel + listLabel)}</th></tr>
      <tr><th data-k="name">Company${arrow("name")}</th><th data-k="basis">Basis${arrow("basis")}</th><th data-k="qWithData">Coverage${arrow("qWithData")}</th>
-     ${METRICS.map((m) => `<th data-k="${m.key}" title="${esc(m.label)}" class="${term && m.key === state.term.metric ? "sel" : ""}">${term ? SHORT[m.key] : m.label}${term ? arrow(m.key).trim() : arrow(m.key)}</th>`).join("")}</tr>`;
+     ${METRICS.map((m) => `<th data-k="${m.key}" title="${esc(m.label)}" class="${term && m.key === state.term.metric ? "sel" : ""}">${term ? SHORT[m.key] : m.label}${term ? arrow(m.key).trim() : arrow(m.key)}</th>${m.key === "oroe" ? `<th data-k="oroeCo" class="co-roe" title="Operating ROE as published by each company, on its own definition. For reference: not ranked or averaged.">${term ? "Co-rep<br>ROE" : "Company-reported ROE"}${term ? arrow("oroeCo").trim() : arrow("oroeCo")}</th>` : ""}`).join("")}</tr>`;
 
   const vn = viewNotes(state.data, v), noteIds = Object.keys(vn.notes).filter((id) => rows.some((r) => Object.values(vn.cells[r.ticker] || {}).some((a) => a.includes(id))));
   const noteNo = (id) => noteIds.indexOf(id) + 1;
@@ -605,14 +608,14 @@ function render() {
         const ns = x === null && m.key !== "oroe" ? [] : (vn.cells[r.ticker]?.[m.key] || []).map(noteNo).filter((k) => k > 0);
         const sup = ns.length ? `<sup class="fn">${ns.join(",")}</sup>` : "";
         if (term) cls = x === null || x === undefined ? "nil" : `${cls} ${changeClass(m.key, x)}`;
-        return `<td class="${cls}">${fmt(x, m.fmt)}${term ? dag.trim() : dag}${sup}</td>`;
+        return `<td class="${cls}">${fmt(x, m.fmt)}${term ? dag.trim() : dag}${sup}</td>${m.key === "oroe" ? `<td class="co-roe${r.oroeCo === null ? " nil" : ""}"${typeof r.oroeCo === "number" && COMPANY_ROE_BASIS[r.ticker] ? ` title="${esc("Own definition: " + COMPANY_ROE_BASIS[r.ticker])}"` : ""}>${fmt(r.oroeCo, "pct")}</td>` : ""}`;
       }).join("")}</tr>`;
   }).join("");
 
-  const statRow = (label, obj) => `<tr><td>${label}</td><td></td><td></td>${METRICS.map((m) => `<td>${fmt(obj[m.key], m.fmt)}</td>`).join("")}</tr>`;
+  const statRow = (label, obj) => `<tr><td>${label}</td><td></td><td></td>${METRICS.map((m) => `<td>${fmt(obj[m.key], m.fmt)}</td>${m.key === "oroe" ? "<td></td>" : ""}`).join("")}</tr>`;
   $("foot").innerHTML = statRow("Average", st.mean) + statRow("Median", st.median)
     + statRow("US GAAP average", st.gaap) + statRow("IFRS 17 average", st.ifrs)
-    + (rk ? `<tr class="rank"><td>${esc((shown.find((r) => r.ticker === state.self) || {}).name || "Ascot")} rank</td><td></td><td></td>${METRICS.map((m) => `<td>${rk[m.key] ? `${rk[m.key].rank}${term ? "/" : " of "}${rk[m.key].of}` : "–"}</td>`).join("")}</tr>` : "");
+    + (rk ? `<tr class="rank"><td>${esc((shown.find((r) => r.ticker === state.self) || {}).name || "Ascot")} rank</td><td></td><td></td>${METRICS.map((m) => `<td>${rk[m.key] ? `${rk[m.key].rank}${term ? "/" : " of "}${rk[m.key].of}` : "–"}</td>${m.key === "oroe" ? "<td></td>" : ""}`).join("")}</tr>` : "");
   if (term) {
     $("termHead").innerHTML = `Results Snapshot<span>${esc(viewLabel + listLabel)} · ${shown.filter((r) => r.ticker !== state.self).length} companies${rk ? " + Ascot" : ""}</span>`;
     const ends = validEnds(trackerAvail(state.data), "Quarterly", false).map((p) => ({ fy: FYOF(p), q: QOF(p) }));
@@ -627,7 +630,7 @@ $("q").addEventListener("change", (e) => { state.view.q = +e.target.value; rende
 $("head").addEventListener("click", (e) => {
   const k = e.target.closest("th")?.dataset.k; if (!k) return;
   const m = METRICS.find((x) => x.key === k);
-  const first = m ? (m.better === "high" ? -1 : 1) : 1;
+  const first = m ? (m.better === "high" ? -1 : 1) : k === "oroeCo" ? -1 : 1;
   state.sort = state.sort?.key === k ? { key: k, dir: -state.sort.dir } : { key: k, dir: first };
   if (m) state.term.metric = k;
   render();

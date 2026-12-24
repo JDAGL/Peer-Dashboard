@@ -82,6 +82,10 @@ function companyView(c, view, start, end) {
   const open = base(start - 1, "bv") ?? base(start - 2, "bv");
   const roeOn = (key) => annualizedRoe(ns.filter((n) => qc(n) > 0).map((n) => ({ qc: qc(n), inc: at(c.m[key], n), eq: at(c.m.bv, n) })), open, view.type === "TTM" ? 4 : end - start + 1, view.type === "Quarterly");
   const qWithData = ns.reduce((s, n) => s + qc(n), 0);
+  // The company's own published operating ROE for exactly this period (reference only). Year-to-date figure for YTD and Annual;
+  // a TTM view has one only at year-end, when it is the full year.
+  const endQ = ((end - 1) % 4) + 1;
+  const oroeCo = view.type === "Quarterly" ? at(c.m.oroe, end) : view.type === "TTM" && endQ !== 4 ? null : ytdAt("oroe") ?? (endQ === 1 ? at(c.m.oroe, end) : null);
 
   // Coverage behind a figure: a full window when a reported YTD value is used, else the quarters with data.
   const eff = (key) => (ytdView && ytdAt(key) !== null ? end - start + 1 : qWithData);
@@ -91,7 +95,7 @@ function companyView(c, view, start, end) {
     cr: ratio("cr"), lr: ratio("lr"), er: ratio("er"), pydr: fullRatio("pydr"), catr: fullRatio("catr"),
     ay: ay(false), ayx: ay(true),
     bvps: at(c.m.bvps, end), bvpsBase: base(end, "bvps"), tbvps: at(c.m.tbvps, end), bv: at(c.m.bv, end),
-    roe: roeOn("ni"), oroe: PRE_TAX_ONLY.has(c.ticker) ? null : roeOn("oi"),
+    roe: roeOn("ni"), oroeCo, oroe: PRE_TAX_ONLY.has(c.ticker) ? null : roeOn("oi"),
   };
 }
 
@@ -114,7 +118,7 @@ export function compute(data, view) {
         const n = pc("npw", cur.npw, pri.npw); return { gpwGrowth: n, growthBasis: n === null ? null : "NPW" }; })(),
       cr: cur.cr, crChg: pt("cr", cur.cr, pri.cr), lr: cur.lr, lrChg: pt("lr", cur.lr, pri.lr),
       catr: cur.catr, pydr: cur.pydr, er: cur.er, erChg: pt("er", cur.er, pri.er),
-      ay: cur.ay, ayx: cur.ayx, oroe: cur.oroe,
+      ay: cur.ay, ayx: cur.ayx, oroe: cur.oroe, oroeCo: cur.oroeCo,
       bvpsGrowth: pctChg(cur.bvps, pri.bvpsBase),
       detail: cur, prior: pri,
     };

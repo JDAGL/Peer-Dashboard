@@ -9,6 +9,8 @@ const f1 = (v) => (v < 0 ? "−" : "") + Math.abs(v).toLocaleString("en-US", { m
 
 // Fixed notes.
 export const NOTE_TEXT = {
+  hgFund: "Hamilton: operating income includes the results of its Two Sigma fund, market gains and losses included. The Returns tab shows them separately under Fund gains.",
+  asicFund: "Ategrity: operating income includes gains and losses on its consolidated fund. The Returns tab shows them separately under Fund gains.",
   mklRoe: "Markel: no operating ROE, because Markel publishes operating income before tax only.",
   ldRoe: "Beazley, Lancashire and Conduit: no operating ROE, because they publish no after-tax operating income. Hiscox starts in 2024.",
   mkl: "Markel: 2024 onward is the recast Markel Insurance segment (adds run-off lines, excludes State National's auto collateral protection product; gross premiums exclude Nephila fronting). Markel published no recast 2023 quarters, so year-over-year comparisons that reach back to 2023 quarters cross a basis change of about 3% of premiums. Full year 2023 is recast, so Annual 2024 vs 2023 is like-for-like (Annual 2023 vs 2022 is not).",
@@ -51,6 +53,8 @@ export function viewNotes(data, view) {
 
   for (const c of data.companies) {
     if (c.ticker === "MKL") add("MKL", ["oroe"], "mklRoe", NOTE_TEXT.mklRoe);
+    if (c.ticker === "HG" && isNum(c.m.oi?.[end - 1])) add("HG", ["oroe"], "hgFund", NOTE_TEXT.hgFund);
+    if (c.ticker === "ASIC" && isNum(c.m.oi?.[end - 1])) add("ASIC", ["oroe"], "asicFund", NOTE_TEXT.asicFund);
     if (["BEZ", "LRE", "CRE"].includes(c.ticker)) add(c.ticker, ["oroe"], "ldRoe", NOTE_TEXT.ldRoe);
     if (c.ticker === "MKL" && mklMixed(data, c, view, start, end)) add("MKL", YOY, "mkl", NOTE_TEXT.mkl);
     if (c.ticker === "LRE" && yearsIn.has(2023)) add("LRE", ["pydr", "catr", "ay", "ayx"], "lre", NOTE_TEXT.lre);

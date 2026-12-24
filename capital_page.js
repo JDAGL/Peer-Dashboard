@@ -3,6 +3,7 @@
 // then non-operating items to net income ROE. (The book value build is on the Capital tab: capital_structure.js.)
 import { showTip, hideTip, el, text, niceTicks, scale, legend } from "./charts.js";
 import { COHORTS } from "./reserves_summary.js";
+import { COMPANY_ROE_BASIS } from "./roe.js";
 
 const isNum = (v) => typeof v === "number" && !isNaN(v);
 const INK = { primary: "#0b0b0b", secondary: "#52514e", muted: "#898781", grid: "#e1e0d9", axis: "#c3c2b7" };
@@ -65,6 +66,7 @@ export function renderCapital(container, cap, st, onState) {
   const selfNote = rows.some((r) => r.t === SELF) ? null : h("p", "viz-note", "Ascot Group: no capital data yet. Its row fills in once the ASCOT rows of the capital workbook are entered and published.");
   const fyOf = (p) => Math.floor((p - 1) / 4);
   const viewLab = per === "ttm" ? `TTM to ${plabel(asOf)}` : per === "q" ? `${plabel(asOf)}, annualized` : per === "fy" ? `FY ${fyOf(asOf)}` : `YTD ${plabel(asOf)}, annualized`;
+  rows.forEach((r) => { r.m = { ...r.m, co: cap.coRoe(r.t, r.m.r.pidx, per) }; r.m.co_gap = isNum(r.m.co) && isNum(r.m.std_oroe) ? r.m.co - r.m.std_oroe : null; });
   const peers = rows.filter((r) => r.t !== SELF && inMed(r));
   const medOroe = median(peers.map((r) => r.m.std_oroe));
 
@@ -85,6 +87,7 @@ export function renderCapital(container, cap, st, onState) {
       { l: "Operating ROE", cols: [{ k: "std_oroe", l: "", f: pct, total: true }] },
       { l: "Non-operating", cols: [{ k: "c_nonop", l: "ROE pts", f: pts, sum: true }] },
       { l: "Net income ROE", cols: [{ k: "std_roe", l: "", f: pct, total: true }] },
+      { l: "Company-reported", cols: [{ k: "co", l: "Operating ROE", f: pct, noMed: true }] },
     ];
     const cols = groups.flatMap((g, gi) => g.cols.map((c, ci) => ({ ...c, first: ci === 0 && gi > 0 })));
     const val = (r, k) => r.m[k];
@@ -103,10 +106,10 @@ export function renderCapital(container, cap, st, onState) {
       th.addEventListener("click", () => { st.sort = st.sort?.k === c.k ? { k: c.k, d: -st.sort.d } : { k: c.k, d: -1 }; onState(); }); thr.append(th); });
     const thead = h("thead"); thead.append(g1, thr); tbl.append(thead);
     const tb = h("tbody");
-    const addCells = (tr, get) => cols.forEach((c) => tr.append(h("td", "num" + (c.first ? " gstart" : "") + (c.sum ? " sum" : "") + (c.total ? " total" : ""), c.f(get(c.k)))));
+    const addCells = (tr, get, isMed, t) => cols.forEach((c) => { const td = h("td", "num" + (c.first ? " gstart" : "") + (c.sum ? " sum" : "") + (c.total ? " total" : ""), isMed && c.noMed ? "" : c.f(get(c.k))); if (c.k === "co" && !isMed && isNum(get("co"))) td.title = "Company-reported, own definition" + (COMPANY_ROE_BASIS[t] ? ": " + COMPANY_ROE_BASIS[t] : ""); tr.append(td); });
     list.forEach((r) => {
       const tr = h("tr", r.t === SELF ? "self" : ""); const name = h("td"); name.append(h("span", null, nm(r.t)), h("span", "tk", r.t)); tr.append(name);
-      addCells(tr, (k) => val(r, k));
+      addCells(tr, (k) => val(r, k), false, r.t);
       const fl = per !== "q" || r.ph ? [] : cap.flags(r.m); const ftd = h("td", "flag", fl.length || COMPANY_NOTES[r.t] ? "⚑" : "");
       if (fl.length || COMPANY_NOTES[r.t]) { ftd.title = [...fl, COMPANY_NOTES[r.t]].filter(Boolean).join(" · ") + (r.m.r.notes ? "\n\nNotes: " + String(r.m.r.notes).slice(0, 600) : ""); }
       tr.append(ftd);
@@ -116,7 +119,7 @@ export function renderCapital(container, cap, st, onState) {
     const med = h("tr", "cohort-row"); med.append(h("td", null, "Median"));
     // Fund gains, non-P&C and noncontrolling interests: a blank means the company has none, so it counts as zero in the median
     const ZERO_IF_BLANK = new Set(["c_fund", "c_nonpc", "c_out"]);
-    addCells(med, (k) => median(peers.map((r) => (ZERO_IF_BLANK.has(k) && !isNum(val(r, k)) && isNum(r.m.pretax) ? 0 : val(r, k))))); med.append(h("td")); tb.append(med);
+    addCells(med, (k) => median(peers.map((r) => (ZERO_IF_BLANK.has(k) && !isNum(val(r, k)) && isNum(r.m.pretax) ? 0 : val(r, k)))), true); med.append(h("td")); tb.append(med);
     tbl.append(tb); const wrap = h("div", "tablewrap"); wrap.append(tbl); card.append(wrap);
     if (selfNote) card.append(selfNote);
     card.append(defs("How to read the table", [
@@ -129,13 +132,14 @@ export function renderCapital(container, cap, st, onState) {
       ["Noncontrolling interests", "the share of operating income belonging to third parties in vehicles the company consolidates (for example RenaissanceRe's DaVinci and Medici). Underwriting and investment include 100% of those vehicles; this column takes the third parties' share back out. Hamilton and Ategrity show 0.0: their only noncontrolling interest is the fund manager's incentive allocation (a performance fee: at Hamilton 30% of fund profits above a high watermark plus 25% of yearly profits above a 10% return; at Ategrity 20%), which is already netted from fund gains."],
       ["Corporate and other", "fees, foreign exchange, interest expense, corporate costs, operating adjustments and preferred dividends."],
       ["Tax", "operating ROE less pre-tax ROE (derived)."],
+      ["Company-reported", "each company's own published operating ROE for the same period, on its own definition (hover a figure for the difference). For reference only: it is not part of the build and has no median. Blank where none is published for the period."],
       ["Non-operating", "net income ROE less operating ROE: realized and unrealized gains and one-off items the company's operating measure excludes."],
     ]));
 
     // Other indicators, collapsed
     const det = h("details", "ctx"); det.open = !!st.ctxOpen; det.addEventListener("toggle", () => { st.ctxOpen = det.open; }); det.append(h("summary", null, "Other capital indicators (not part of the ROE build)"));
     const oc = [
-      { k: "std_oroe_xa", l: "Operating ROE ex-AOCI", f: pct }, { k: "inv_yield", l: "Total investment yield (before split)", f: (v) => pct(v, 2) }, { k: "inv_lev", l: "Total investment leverage", f: x2 },
+      { k: "std_oroe_xa", l: "Operating ROE ex-AOCI", f: pct }, { k: "co_gap", l: "Company-reported less ours (pts)", f: pts }, { k: "inv_yield", l: "Total investment yield (before split)", f: (v) => pct(v, 2) }, { k: "inv_lev", l: "Total investment leverage", f: x2 },
       { k: "wr_lev", l: "Writing leverage (NPW ÷ equity)", f: x2 }, { k: "res_lev", l: "Reserve leverage", f: x2 }, { k: "fin_lev", l: "Financial leverage", f: pct },
     ];
     const ov = (r, k) => r.m[k];
@@ -184,6 +188,7 @@ export function renderCapital(container, cap, st, onState) {
       g.addEventListener("pointermove", (e) => showTip(e, [
         ...COMP.map((c) => ({ value: pct(m[c.k]), label: c.label, color: c.color })),
         { value: pct(m.std_oroe), label: "Operating ROE" },
+        ...(isNum(m.co) ? [{ value: pct(m.co), label: "Company-reported, own definition" }] : []),
         { value: `${pct(m.uw_margin)} × ${x2(m.op_lev)}`, label: "UW margin × underwriting leverage" },
         { value: `${pct(m.core_yield, 2)} × ${x2(m.core_lev)}`, label: "Core yield × core investment leverage" },
         ...(isNum(m.c_fund) ? [{ value: `${pct(m.fund_ret)} × ${x2(m.fund_lev)}`, label: "Fund return × fund leverage" }] : []),
