@@ -1,9 +1,10 @@
-// Returns tab: operating ROE build table, ROE decomposition bars, business-model map, company trend.
+// Returns tab: operating DuPont boxes, ROE build (DuPont) table, ROE decomposition bars, DuPont map, company trend.
 // v5 components: underwriting, core investment, fund gains, non-P&C businesses, noncontrolling interests, corporate and other, tax;
 // then non-operating items to net income ROE. (The book value build is on the Capital tab: capital_structure.js.)
 import { showTip, hideTip, el, text, niceTicks, scale, legend } from "./charts.js";
 import { COHORTS } from "./reserves_summary.js";
 import { COMPANY_ROE_BASIS } from "./roe.js";
+import { renderDupontBoxes, renderDupontMap, CR_SHOCK } from "./dupont.js";
 
 const isNum = (v) => typeof v === "number" && !isNaN(v);
 const INK = { primary: "#0b0b0b", secondary: "#52514e", muted: "#898781", grid: "#e1e0d9", axis: "#c3c2b7" };
@@ -26,7 +27,6 @@ function defs(title, items) {
     p.append(document.createTextNode(text)); box.append(p); });
   return box;
 }
-const COHORT_COLOR = { lc: "#2a78d6", es: "#eb6834", bm: "#1baf7a", ld: "#eda100" };
 const SELF = "ASCOT";
 const h = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
 const pct = (v, d = 1) => !isNum(v) ? "–" : (v < 0 ? `(${(Math.abs(v) * 100).toFixed(d)}%)` : `${(v * 100).toFixed(d)}%`);
@@ -70,10 +70,15 @@ export function renderCapital(container, cap, st, onState) {
   const peers = rows.filter((r) => r.t !== SELF && inMed(r));
   const medOroe = median(peers.map((r) => r.m.std_oroe));
 
-  // ---------- 1. ROE build table (top of the tab) ----------
+  // ---------- 1a. DuPont boxes ----------
+  rows.forEach((r) => { r.m.cr_shock = isNum(r.m.op_lev) ? -CR_SHOCK * r.m.op_lev : null; });
+  const dp = { rows, peers, nm, viewLab, st, onState, self: SELF, notes: COMPANY_NOTES };
+  renderDupontBoxes(container, dp);
+
+  // ---------- 1b. ROE build (DuPont) table ----------
   {
     const card = h("div", "viz-card");
-    card.append(h("h3", null, `Operating ROE build · ${viewLab}`), h("p", "viz-sub", "Underwriting margin × underwriting leverage + core investment yield × leverage + fund gains + non-P&C businesses + noncontrolling interests + corporate and other = pre-tax ROE; less tax = operating ROE; plus non-operating items = net income ROE. Click a column heading to sort; click a company for its trend. ⚑ = check flag from the workbook (hover for detail)."));
+    card.append(h("h3", null, `Operating ROE build (DuPont) · ${viewLab}`), h("p", "viz-sub", "DuPont analysis breaks ROE into margin × leverage for each source of return. Underwriting margin × underwriting leverage + core investment yield × leverage + fund gains + non-P&C businesses + noncontrolling interests + corporate and other = pre-tax ROE; less tax = operating ROE; plus non-operating items = net income ROE. Click a column heading to sort; click a company for its trend. ⚑ = check flag from the workbook (hover for detail)."));
     const pts = (v) => !isNum(v) ? "–" : (v < 0 ? `(${(Math.abs(v) * 100).toFixed(1)})` : (v * 100).toFixed(1));
     const groups = [
       { l: "Underwriting", color: COMP[0].color, cols: [{ k: "uw_margin", l: "Margin", f: pct }, { k: "op_lev", l: "× Leverage", f: x2 }, { k: "c_uw", l: "= ROE pts", f: pts, sum: true }] },
@@ -88,6 +93,7 @@ export function renderCapital(container, cap, st, onState) {
       { l: "Non-operating", cols: [{ k: "c_nonop", l: "ROE pts", f: pts, sum: true }] },
       { l: "Net income ROE", cols: [{ k: "std_roe", l: "", f: pct, total: true }] },
       { l: "Company-reported", cols: [{ k: "co", l: "Operating ROE", f: pct, noMed: true }] },
+      { l: "Sensitivity", cols: [{ k: "cr_shock", l: "Combined ratio +5 pts", f: pts }] },
     ];
     const cols = groups.flatMap((g, gi) => g.cols.map((c, ci) => ({ ...c, first: ci === 0 && gi > 0 })));
     const val = (r, k) => r.m[k];
@@ -133,6 +139,7 @@ export function renderCapital(container, cap, st, onState) {
       ["Corporate and other", "fees, foreign exchange, interest expense, corporate costs, operating adjustments and preferred dividends."],
       ["Tax", "operating ROE less pre-tax ROE (derived)."],
       ["Company-reported", "each company's own published operating ROE for the same period, on its own definition (hover a figure for the difference). For reference only: it is not part of the build and has no median. Blank where none is published for the period."],
+      ["Sensitivity", "pre-tax ROE points lost if the combined ratio rises 5 points for a full year, all else equal: 5 × underwriting leverage. It shows how much each company's leverage magnifies a bad year, and is not part of the build."],
       ["Non-operating", "net income ROE less operating ROE: realized and unrealized gains and one-off items the company's operating measure excludes."],
     ]));
 
@@ -207,42 +214,8 @@ export function renderCapital(container, cap, st, onState) {
     container.append(card);
   }
 
-  // ---------- 3. business model map ----------
-  {
-    const card = h("div", "viz-card");
-    card.append(h("h3", null, `Business model map · ${viewLab}`), h("p", "viz-sub", "Investment leverage (average P&C invested assets, core plus funds, ÷ average common equity; non-P&C segment assets excluded where the workbook separates them) against underwriting leverage (annualized net premiums earned ÷ average common equity). Equity includes AOCI. Lines at the medians. Reinsurers and investment-heavy models sit right; premium-heavy specialty writers sit up."));
-    const pts = rows.filter((r) => isNum(r.m.inv_lev_pc) && isNum(r.m.op_lev)).map((r) => ({ ...r, m: { ...r.m, inv_lev: r.m.inv_lev_pc } }));
-    if (pts.length >= 3) {
-      const W = Math.max(card.clientWidth || 1100, 760) - 40, H = 420, L = 60, R = 30, T = 16, B = 46;
-      const xt = niceTicks(0, Math.max(...pts.map((p) => p.m.inv_lev)), 6), yt = niceTicks(0, Math.max(...pts.map((p) => p.m.op_lev)), 5);
-      const x = scale(xt[0], xt[xt.length - 1], L, W - R), y = scale(yt[0], yt[yt.length - 1], H - B, T);
-      const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Business model map" });
-      xt.forEach((t) => { el("line", { x1: x(t), x2: x(t), y1: T, y2: H - B, stroke: INK.grid }, svg); text(svg, x(t), H - B + 16, `${t}x`, { "text-anchor": "middle", fill: INK.muted, "font-size": 11 }); });
-      yt.forEach((t) => { el("line", { x1: L, x2: W - R, y1: y(t), y2: y(t), stroke: INK.grid }, svg); text(svg, L - 8, y(t) + 4, `${t}x`, { "text-anchor": "end", fill: INK.muted, "font-size": 11 }); });
-      text(svg, (L + W - R) / 2, H - 6, "Investment leverage →", { "text-anchor": "middle", fill: INK.secondary });
-      const yl = text(svg, 14, (T + H - B) / 2, "Underwriting leverage →", { "text-anchor": "middle", fill: INK.secondary }); yl.setAttribute("transform", `rotate(-90 14 ${(T + H - B) / 2})`);
-      const mx = median(pts.filter((p) => p.t !== SELF && inMed(p)).map((p) => p.m.inv_lev)), my = median(pts.filter((p) => p.t !== SELF && inMed(p)).map((p) => p.m.op_lev));
-      el("line", { x1: x(mx), x2: x(mx), y1: T, y2: H - B, stroke: INK.secondary, "stroke-width": 1.2, "stroke-dasharray": "4 3" }, svg);
-      el("line", { x1: L, x2: W - R, y1: y(my), y2: y(my), stroke: INK.secondary, "stroke-width": 1.2, "stroke-dasharray": "4 3" }, svg);
-      const placed = [];
-      [...pts].sort((a, b) => (a.t === SELF) - (b.t === SELF)).forEach((p) => {
-        const c = COHORTS.find((k) => k.tickers.includes(p.t)), col = p.t === SELF ? "#272169" : COHORT_COLOR[c?.key] || INK.muted;
-        const cx = x(p.m.inv_lev), cy = y(p.m.op_lev);
-        el("circle", { cx, cy, r: p.t === SELF ? 7 : 5.5, fill: col, stroke: "#fff", "stroke-width": 2 }, svg);
-        const w = p.t.length * 7;
-        if (!placed.some((q) => Math.abs(q.x - (cx + 8)) < w && Math.abs(q.y - cy) < 12)) { placed.push({ x: cx + 8, y: cy }); text(svg, cx + 8, cy + 4, p.t, { "font-size": 11, fill: p.t === SELF ? INK.primary : INK.secondary, "font-weight": p.t === SELF ? 700 : 500 }); }
-      });
-      const hit = el("rect", { x: L, y: T, width: W - L - R, height: H - B - T, fill: "transparent" }, svg);
-      hit.addEventListener("pointermove", (e) => { const b = svg.getBoundingClientRect(), px = e.clientX - b.left, py = e.clientY - b.top; let best = null, bd = 22;
-        pts.forEach((p) => { const d = Math.hypot(x(p.m.inv_lev) - px, y(p.m.op_lev) - py); if (d < bd) { bd = d; best = p; } });
-        if (!best) return hideTip();
-        showTip(e, [{ value: x2(best.m.inv_lev), label: "Investment leverage" }, { value: x2(best.m.op_lev), label: "Underwriting leverage" }, { value: pct(best.m.std_oroe), label: "Operating ROE" }, ...(COMPANY_NOTES[best.t] ? [{ value: "", label: COMPANY_NOTES[best.t] }] : [])], nm(best.t)); });
-      hit.addEventListener("pointerleave", hideTip);
-      card.append(svg);
-      legend(card, [...COHORTS.map((c) => ({ label: c.label, color: COHORT_COLOR[c.key], kind: "dot" })), { label: "Ascot", color: "#272169", kind: "dot" }, { label: "Medians", color: INK.secondary }]);
-    } else card.append(h("p", "viz-empty", "Not enough companies with leverage data for this period."));
-    container.append(card);
-  }
+  // ---------- 3. DuPont map ----------
+  renderDupontMap(container, dp);
 
   // ---------- 4. company trend ----------
   {
