@@ -3,12 +3,12 @@
 // (with peer median and mean). An optional context note (with its source) shows on the last step.
 //
 // Figures come from the same engines as the other tabs, so nothing here is calculated differently:
-//   tracker measures: engine.js compute() for the selected view (Quarterly / YTD / TTM / Annual);
-//   BVPS growth: capital.js book value build (quarter, TTM or year to date; not annualized), with and without dividends.
-// Ascot is read from the tracker's ASCOT tab and the capital workbook's ASCOT rows. Until those are filled,
-// Ascot shows as an empty slot; filling the rows and publishing the workbooks is all that is needed.
+//   engine.js compute() for the selected view (Quarterly / YTD / TTM / Annual); BVPS growth is year over year, as on
+//   Results Snapshot, and the light bar adds twelve months of dividends per share from the capital workbook.
+// Ascot is read from the tracker's ASCOT tab.
+// Medians, means and ranks follow Results Snapshot: older half-years and part-period figures are shown but not counted.
 // Ascot is never included in the medians and means.
-import { compute } from "./engine.js";
+import { compute, counts } from "./engine.js";
 import { COHORTS } from "./reserves_summary.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -25,8 +25,8 @@ export const RECAP_MEASURES = [
   { k: "catr", label: "Catastrophe losses", long: "Catastrophe losses, points of net premiums earned (NPE)", better: "low", src: "tracker" },
   { k: "pydr", label: "Prior-year development", long: "Prior-year development (PYD), points of NPE (negative = favorable)", better: "low", src: "tracker" },
   { k: "er", label: "Expense ratio", long: "Expense ratio", better: "low", src: "tracker" },
-  { k: "oroe", label: "Operating ROE", long: "Operating return on equity (ROE), annualized", better: "high", src: "tracker" },
-  { k: "bvps", label: "BVPS growth", long: "Book value per share (BVPS) growth, not annualized; light bar = with dividends added back", better: "high", src: "capital" },
+  { k: "oroe", label: "Operating ROE", long: "Operating return on equity (ROE): annualized operating income ÷ average common equity", better: "high", src: "tracker" },
+  { k: "bvps", key: "bvpsGrowth", label: "BVPS growth", long: "Book value per share (BVPS) growth, year over year; light bar = with twelve months of dividends added back", better: "high", src: "tracker" },
 ];
 
 const pct = (v) => (!isNum(v) ? "–" : v < 0 ? `(${(Math.abs(v) * 100).toFixed(1)}%)` : `${(v * 100).toFixed(1)}%`);
@@ -48,26 +48,21 @@ export function buildRecapData(data, cap, view, self) {
   const res = compute(data, view);
   // Half-year reporters have no Q1/Q3 quarter: use their latest half-year, labelled.
   const prev = view.type === "Quarterly" && view.q % 2 === 1 && view.q > 1 ? compute(data, { ...view, q: view.q - 1 }) : null;
+  // BVPS is a period-end figure, so every view at a Q1 or Q3 end needs the fallback.
+  const endQ = view.type === "Annual" ? 4 : view.q;
+  const prevBal = endQ % 2 === 1 ? compute(data, { type: "Quarterly", fy: endQ === 1 ? view.fy - 1 : view.fy, q: endQ === 1 ? 4 : endQ - 1 }) : null;
   const pidx = view.fy * 4 + (view.type === "Annual" ? 4 : view.q);
   const out = {};
   for (const m of RECAP_MEASURES) {
     let items = [];
-    if (m.src === "tracker") {
-      for (const r of res.rows) {
-        let v = r[m.k], lag = null;
-        if (!isNum(v) && prev && HALF.has(r.ticker)) { const p = prev.rows.find((x) => x.ticker === r.ticker); if (p && isNum(p[m.k])) { v = p[m.k]; lag = halfLab(pidx - 1); } }
-        const half = view.type === "Quarterly" && HALF.has(r.ticker) && !lag && isNum(v);
-        const net = m.k === "gpwGrowth" && (lag ? prev.rows.find((x) => x.ticker === r.ticker) : r).growthBasis === "NPW";
-        items.push({ t: r.ticker, name: r.name, v: isNum(v) ? v : null, lag, half, net });
-      }
-    } else if (cap) {
-      const fn = view.type === "Quarterly" ? cap.bvq : view.type === "TTM" ? cap.bvTtm : cap.bvYtd;
-      for (const t of cap.tickers) {
-        let b = fn(t, pidx), lag = null;
-        if ((!b || !isNum(b.g_bvps)) && cap.by[`${t}|${pidx - 1}`]?.qc === 2) { const b2 = fn(t, pidx - 1); if (b2 && isNum(b2.g_bvps)) { b = b2; lag = halfLab(pidx - 1); } }
-        const half = view.type === "Quarterly" && cap.by[`${t}|${pidx}`]?.qc === 2 && !lag;
-        items.push({ t, name: cap.names[t] || t, v: b && isNum(b.g_bvps) ? b.g_bvps : null, v2: b && isNum(b.g_bvps_div) ? b.g_bvps_div : null, lag, half });
-      }
+    const key = m.key || m.k, pv = m.k === "bvps" ? prevBal : prev;
+    for (const r of res.rows) {
+      let src = r, lag = null;
+      if (!isNum(r[key]) && pv && HALF.has(r.ticker)) { const p = pv.rows.find((x) => x.ticker === r.ticker); if (p && isNum(p[key])) { src = p; lag = halfLab(pidx - 1); } }
+      const v = isNum(src[key]) ? src[key] : null, half = view.type === "Quarterly" && m.k !== "bvps" && HALF.has(r.ticker) && !lag && isNum(v);
+      let v2 = null;
+      if (m.k === "bvps" && cap && isNum(v)) { const b = cap.bvTtm(r.ticker, lag ? pidx - 1 : pidx), b0 = src.prior.bvpsBase; if (b && isNum(b.dps) && b0) v2 = v + b.dps / b0; }
+      items.push({ t: r.ticker, name: r.name, v, v2, lag, half, net: m.k === "gpwGrowth" && src.growthBasis === "NPW", cnt: !lag && counts(r, key) });
     }
     const selfItem = items.find((x) => x.t === self) || { t: self || "ASCOT", name: "Ascot Group", v: null };
     selfItem.name = "Ascot Group";
@@ -76,11 +71,12 @@ export function buildRecapData(data, cap, view, self) {
     const cohort = peers.filter((x) => cohortT.has(x.t));
     const sorter = (a, b) => (m.better === "low" ? a.v - b.v : b.v - a.v);
     peers.sort(sorter); cohort.sort(sorter);
-    const rankIn = (list) => (isNum(selfItem.v) ? list.filter((x) => sorter(x, selfItem) < 0).length + 1 : null);
+    const cPeers = peers.filter((x) => x.cnt), cCohort = cohort.filter((x) => x.cnt);
+    const rankIn = (list) => (isNum(selfItem.v) && selfItem.cnt ? list.filter((x) => sorter(x, selfItem) < 0).length + 1 : null);
     out[m.k] = {
-      m, self: selfItem, peers, cohort,
-      med: median(peers.map((x) => x.v)), avg: mean(peers.map((x) => x.v)), cMed: median(cohort.map((x) => x.v)),
-      rank: rankIn(peers), cRank: rankIn(cohort), noData: m.src === "capital" && !cap,
+      m, self: selfItem, peers, cohort, cPeers, cCohort,
+      med: median(cPeers.map((x) => x.v)), avg: mean(cPeers.map((x) => x.v)), cMed: median(cCohort.map((x) => x.v)),
+      rank: rankIn(cPeers), cRank: rankIn(cCohort), noData: false,
     };
   }
   return out;
@@ -96,9 +92,9 @@ function cmp(d, ref, refLabel) {
 export function captions(d, cohortLabel, perLab) {
   const s = d.self, has = isNum(s.v);
   const A = has ? `Ascot: ${pct(s.v)}${isNum(s.v2) ? ` (${pct(s.v2)} with dividends added back)` : ""}.` : `No Ascot figure loaded for ${perLab}. Its slot fills in once the Ascot rows are entered and the workbook is published.`;
-  const B = d.cohort.length ? `${cohortLabel} median ${pct(d.cMed)} (${d.cohort.length} companies).${has ? ` Ascot ranks ${d.cRank} of ${d.cohort.length + 1}.` : ""}${cmp(d, d.cMed, "cohort median")}` : `No ${cohortLabel} figures for ${perLab}.`;
-  const best = d.peers[0], worst = d.peers[d.peers.length - 1];
-  const C = d.peers.length ? `Median ${pct(d.med)}, mean ${pct(d.avg)} (${d.peers.length} companies). Best ${best.name} ${pct(best.v)}; weakest ${worst.name} ${pct(worst.v)}.${has ? ` Ascot ranks ${d.rank} of ${d.peers.length + 1}.` : ""}${cmp(d, d.med, "median")}` : `No peer figures for ${perLab}.`;
+  const B = d.cCohort.length ? `${cohortLabel} median ${pct(d.cMed)} (${d.cCohort.length} companies).${isNum(d.cRank) ? ` Ascot ranks ${d.cRank} of ${d.cCohort.length + 1}.` : ""}${cmp(d, d.cMed, "cohort median")}` : `No ${cohortLabel} figures for ${perLab}.`;
+  const best = d.cPeers[0], worst = d.cPeers[d.cPeers.length - 1];
+  const C = d.cPeers.length ? `Median ${pct(d.med)}, mean ${pct(d.avg)} (${d.cPeers.length} companies). Best ${best.name} ${pct(best.v)}; weakest ${worst.name} ${pct(worst.v)}.${isNum(d.rank) ? ` Ascot ranks ${d.rank} of ${d.cPeers.length + 1}.` : ""}${cmp(d, d.med, "median")}` : `No peer figures for ${perLab}.`;
   return [A, B, C];
 }
 
@@ -209,7 +205,7 @@ export function renderRecap(container, ctx) {
       const real = b.lab?.v; const cut = t > 0.98 && isNum(real) && (real > to.dom[1] || real < to.dom[0]);
       e.brk.setAttribute("d", cut ? `M${x - w / 2} ${top + (real > 0 ? 34 : hgt - 58)} l${w} -8 M${x - w / 2} ${top + (real > 0 ? 42 : hgt - 50)} l${w} -8` : "");
       e.g.setAttribute("opacity", op);
-      const lab = b.lab, txt = empty ? "n/a" : pct(lab?.v) + (lab?.lag ? "*" : lab?.half ? "†" : "") + (lab?.net ? "‡" : "");
+      const lab = b.lab, txt = empty ? "n/a" : pct(lab?.v) + (lab?.lag ? "*" : isNum(lab?.v) && !lab.cnt ? "§" : lab?.half ? "†" : "") + (lab?.net ? "‡" : "");
       const above = !empty && isNum(lab?.v) && lab.v >= 0, stag = b.dense && b.i % 2 ? 15 : 0;
       let vy = empty ? y0 - (Y1 - Y0) * 0.35 - 10 : above ? Math.min(top, isNum(v2) ? y(v2) : top) - 8 - stag : top + hgt + 18 + stag, inside = false;
       if (!empty && vy > Y1 + 6) { vy = Y1 - 10; inside = true; }
@@ -276,7 +272,8 @@ export function renderRecap(container, ctx) {
     else note.classList.add("hidden");
     const flags = [];
     const shown = s === 0 ? [] : s === 1 ? d.cohort : d.peers;
-    if (shown.some((x) => x.lag)) flags.push("* latest half-year (no quarter figure)");
+    if (shown.some((x) => x.lag)) flags.push("* latest half-year; not in the median, mean or rank");
+    if (shown.some((x) => isNum(x.v) && !x.lag && !x.cnt)) flags.push("§ covers fewer quarters than the view; not in the median, mean or rank");
     if (shown.some((x) => x.half)) flags.push("† half-year figure");
     if (shown.some((x) => x.net)) flags.push("‡ net premiums written growth (gross not disclosed; Old Republic excludes Title)");
     if (s > 0 && shown.some((x) => isNum(x.v) && (x.v > target.dom[1] || x.v < target.dom[0]))) flags.push("Bars with a white break run past the chart edge; labels show the actual value");

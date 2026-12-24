@@ -1,6 +1,6 @@
 // Snapshot Charts tab: ranking (dot plot), trend over time (lines + peer band), two-metric scatter.
 // Plain SVG, no chart library. Names from the workbook are inserted with textContent only.
-import { METRICS, compute, median } from "./engine.js";
+import { METRICS, compute, median, counts, statValues } from "./engine.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"];   // validated categorical slots 1-4
@@ -100,10 +100,11 @@ const BREAKEVEN = new Set(["cr", "ay", "ayx"]);
 function ranking(container, data, view, mKey, self, shape, hidden) {
   const m = metric(mKey), bars = shape === "bars";
   const all = compute(data, view).rows;
-  const med = median(all.filter((r) => r.ticker !== self && isNum(r[mKey])).map((r) => r[mKey]));
+  const med = median(statValues(all, mKey, self));   // same median as Results Snapshot
   const rows = all.filter((r) => !hidden.includes(r.ticker));
   const have = rows.filter((r) => isNum(r[mKey])).sort((a, b) => m.better === "high" ? b[mKey] - a[mKey] : a[mKey] - b[mKey]);
   const missing = rows.filter((r) => !isNum(r[mKey]));
+  let k = 0; const rankNo = have.map((r) => (counts(r, mKey) ? ++k : null)), partial = have.filter((r) => !counts(r, mKey));
   const c = card(container, `${m.label}: ranking`, `${periodLabel(view)} · best at top (${m.better === "high" ? "higher" : "lower"} is better)`);
   if (!have.length) { const p = document.createElement("p"); p.className = "viz-empty"; p.textContent = "No data for this metric and period."; c.appendChild(p); return; }
   const W = Math.max(c.clientWidth - 40, 480), rowH = 26, top = 30, left = 210, right = 70, H = top + have.length * rowH + 30;
@@ -122,7 +123,7 @@ function ranking(container, data, view, mKey, self, shape, hidden) {
     const g = el("g", { tabindex: 0, class: "viz-hit" }, svg);
     el("rect", { x: 0, y: y - rowH / 2, width: W, height: rowH, fill: "transparent" }, g);
     el("line", { x1: left, x2: W - right, y1: y, y2: y, stroke: INK.grid, "stroke-width": 1, opacity: 0.6 }, g);
-    text(g, left - 10, y + 4, `${i + 1}. ${r.name}`, { "text-anchor": "end", fill: isSelf ? INK.primary : INK.secondary, "font-weight": isSelf ? 700 : 400 });
+    text(g, left - 10, y + 4, `${rankNo[i] ? rankNo[i] + ". " : ""}${r.name}${rankNo[i] ? "" : " *"}`, { "text-anchor": "end", fill: isSelf ? INK.primary : INK.secondary, "font-weight": isSelf ? 700 : 400 });
     const col = isSelf ? SELF : SERIES[0];
     if (bars) {
       const v = r[mKey], bh = 16;
@@ -135,7 +136,7 @@ function ranking(container, data, view, mKey, self, shape, hidden) {
     }
     const show = (e) => showTip(e, [{ value: fmt(r[mKey], m.fmt), label: m.label, color: isSelf ? SELF : SERIES[0] },
       ...(isNum(med) ? [{ value: fmt(med, m.fmt), label: "Median", dash: true }] : []),
-      { value: `${i + 1} of ${have.length}`, label: hidden.length ? "Rank among shown" : "Rank" }], `${r.name} (${r.ticker})`);
+      { value: rankNo[i] ? `${rankNo[i]} of ${k}` : "Not ranked", label: rankNo[i] ? (hidden.length ? "Rank among shown" : "Rank") : "part-period figure" }], `${r.name} (${r.ticker})`);
     g.addEventListener("pointermove", show); g.addEventListener("pointerleave", hideTip);
     g.addEventListener("focus", (e) => { const b = g.getBoundingClientRect(); show({ clientX: b.left + x(r[mKey]), clientY: b.top }); });
     g.addEventListener("blur", hideTip);
@@ -151,8 +152,9 @@ function ranking(container, data, view, mKey, self, shape, hidden) {
     text(refs, x(med) + (nearBE ? -4 : 0), top - 14, `Median ${fmt(med, m.fmt)}`, { "text-anchor": nearBE ? "end" : "middle", fill: INK.secondary, "font-size": 11 });
   }
   if (hidden.length) { const p = document.createElement("p"); p.className = "viz-note"; p.textContent = `Showing ${have.length + missing.length} of ${all.length} companies. Median uses all companies.`; c.appendChild(p); }
+  if (partial.length) { const p = document.createElement("p"); p.className = "viz-note"; p.textContent = "* Covers fewer quarters than the view, so it is not ranked or counted in the median."; c.appendChild(p); }
   if (missing.length) { const p = document.createElement("p"); p.className = "viz-note"; p.textContent = `No data: ${missing.map((r) => r.ticker).join(", ")}`; c.appendChild(p); }
-  tableView(c, ["Rank", "Company", m.label], have.map((r, i) => [String(i + 1), `${r.name} (${r.ticker})`, fmt(r[mKey], m.fmt)]));
+  tableView(c, ["Rank", "Company", m.label], have.map((r, i) => [rankNo[i] ? String(rankNo[i]) : "–", `${r.name} (${r.ticker})`, fmt(r[mKey], m.fmt)]));
 }
 
 // ---------- 2. trend lines ----------
@@ -163,7 +165,7 @@ function trendSeries(data, view, mKey, self) {
   for (const p of periods) {
     const res = compute(data, { type, fy: p.fy, q: p.q });
     const by = {}; res.rows.forEach((r) => (by[r.ticker] = r[mKey]));
-    const peerVals = res.rows.filter((r) => r.ticker !== self).map((r) => r[mKey]).filter(isNum);
+    const peerVals = statValues(res.rows, mKey, self);
     pts.push({ label: shortLabel(type, p.fy, p.q), fy: p.fy, q: p.q, by, med: median(peerVals), p25: quantile(peerVals, 0.25), p75: quantile(peerVals, 0.75), n: peerVals.length });
   }
   let a = pts.findIndex((p) => p.n > 0), b = pts.length - 1 - [...pts].reverse().findIndex((p) => p.n > 0);
@@ -219,11 +221,11 @@ function trend(container, data, view, mKey, picks, colorOf, self) {
 function scatter(container, data, view, xKey, yKey, self, hidden) {
   const mx = metric(xKey), my = metric(yKey);
   const c = card(container, `${my.label} vs ${mx.label}`, `${periodLabel(view)} · lines at the medians (all companies)`);
-  const allRows = compute(data, view).rows.filter((r) => isNum(r[xKey]) && isNum(r[yKey]));
+  const every = compute(data, view).rows, allRows = every.filter((r) => isNum(r[xKey]) && isNum(r[yKey]));
   const rows = allRows.filter((r) => !hidden.includes(r.ticker));
   if (rows.length < 3) { const p = document.createElement("p"); p.className = "viz-empty"; p.textContent = "Not enough companies with both metrics for this period."; c.appendChild(p); return; }
-  const peers = rows.filter((r) => r.ticker !== self), allPeers = allRows.filter((r) => r.ticker !== self);
-  const medX = median(allPeers.map((r) => r[xKey])), medY = median(allPeers.map((r) => r[yKey]));
+  const peers = rows.filter((r) => r.ticker !== self);
+  const medX = median(statValues(every, xKey, self)), medY = median(statValues(every, yKey, self));
   const xt = niceTicks(Math.min(...rows.map((r) => r[xKey])), Math.max(...rows.map((r) => r[xKey])));
   const yt = niceTicks(Math.min(...rows.map((r) => r[yKey])), Math.max(...rows.map((r) => r[yKey])));
   const W = Math.max(c.clientWidth - 40, 480), H = 400, L = 60, R = 20, T = 20, B = 44;

@@ -46,11 +46,13 @@ export function renderCapital(container, cap, st, onState) {
   const asOf = st.asOf;
   const coh = st.cohort === "all" ? null : COHORTS.find((c) => c.key === st.cohort);
   const tickers = cap.tickers.filter((t) => t === SELF || !coh || coh.tickers.includes(t));
+  // Medians follow Results Snapshot: an older half-year is shown but not counted, except in a TTM view, where it is a full twelve months.
+  const inMed = (r) => !r.m.lag || ttm;
   const get = (t, p) => (per === "ttm" ? cap.ttm(t, p) : per === "q" ? cap.quarter(t, p) : cap.ytd(t, p));
   // Half-year reporters have no Q1/Q3 figures: fall back to their latest half-year, labelled.
-  const getAsOf = (t) => {
-    let m = get(t, asOf);
-    if ((!m || !m.has) && cap.by[`${t}|${asOf - 1}`]?.qc === 2) { const p = asOf - 1; m = get(t, p); if (m) m = { ...m, lag: `${p % 4 === 2 ? "H1" : "H2"} ${String(Math.floor((p - 1) / 4)).slice(2)}` }; }
+  const getAsOf = (t, at = asOf) => {
+    let m = get(t, at);
+    if ((!m || !m.has) && cap.by[`${t}|${at - 1}`]?.qc === 2) { const p = at - 1; m = get(t, p); if (m) m = { ...m, lag: `${p % 4 === 2 ? "H1" : "H2"} ${String(Math.floor((p - 1) / 4)).slice(2)}` }; }
     return m;
   };
   const rows = tickers.map((t) => ({ t, m: getAsOf(t) })).filter((r) => r.m && r.m.has && (isNum(r.m.pretax) || isNum(r.m.std_oroe)));
@@ -61,7 +63,7 @@ export function renderCapital(container, cap, st, onState) {
   const selfNote = rows.some((r) => r.t === SELF) ? null : h("p", "viz-note", "Ascot Group: no capital data yet. Its row fills in once the ASCOT rows of the capital workbook are entered and published.");
   const fyOf = (p) => Math.floor((p - 1) / 4);
   const viewLab = per === "ttm" ? `TTM to ${plabel(asOf)}` : per === "q" ? `${plabel(asOf)}, annualized` : per === "fy" ? `FY ${fyOf(asOf)}` : `YTD ${plabel(asOf)}, annualized`;
-  const peers = rows.filter((r) => r.t !== SELF);
+  const peers = rows.filter((r) => r.t !== SELF && inMed(r));
   const medOroe = median(peers.map((r) => r.m.std_oroe));
 
   // ---------- 1. ROE build table (top of the tab) ----------
@@ -116,7 +118,7 @@ export function renderCapital(container, cap, st, onState) {
     tbl.append(tb); const wrap = h("div", "tablewrap"); wrap.append(tbl); card.append(wrap);
     if (selfNote) card.append(selfNote);
     card.append(defs("How to read the table", [
-      [null, "Each row adds across: underwriting + core investment + fund gains + non-P&C + noncontrolling interests + corporate and other = pre-tax ROE; + tax = operating ROE; + non-operating = net income ROE. All on average common equity (including AOCI), annualized. Medians are taken column by column, so the median row does not add across; in the fund gains, non-P&C and noncontrolling interests columns a blank counts as zero."],
+      [null, "Each row adds across: underwriting + core investment + fund gains + non-P&C + noncontrolling interests + corporate and other = pre-tax ROE; + tax = operating ROE; + non-operating = net income ROE. All on average common equity (including AOCI; opening balance and every period-end in the view), annualized. Operating ROE is the same figure as on every other tab. An older half-year (in brackets) is not in the medians, except in TTM views, where it is a full twelve months. Medians are taken column by column, so the median row does not add across; in the fund gains, non-P&C and noncontrolling interests columns a blank counts as zero."],
       ["Underwriting", "underwriting margin (underwriting income ÷ net premiums earned) × underwriting leverage (annualized net premiums earned ÷ equity)."],
       ["Core investment", "yield × leverage on the core portfolio: (net investment income + other investment income − non-P&C segment investment income − fund gains) ÷ core invested assets (investments + cash + funds held, less non-P&C segment assets and fund assets). IFRS 17 companies' investment result is net of insurance finance expense."],
       ["Fund gains", "results the company includes in operating income that other companies' measures exclude. For Hamilton's TS Hamilton Fund and Ategrity's consolidated fund: the fund's whole result (realized and unrealized gains plus its own net investment income, usually a loss after management fees), after the fund manager's incentive allocation, including Hamilton's additional yearly allocation; fund return and leverage are in the chart tooltip. For RenaissanceRe (cat bonds), SiriusPoint and Hiscox: realized and unrealized gains on directly held portfolios, whose interest stays in core investment."],
@@ -131,22 +133,21 @@ export function renderCapital(container, cap, st, onState) {
     const det = h("details", "ctx"); det.open = !!st.ctxOpen; det.addEventListener("toggle", () => { st.ctxOpen = det.open; }); det.append(h("summary", null, "Other capital indicators (not part of the ROE build)"));
     const oc = [
       { k: "std_oroe_xa", l: "Operating ROE ex-AOCI", f: pct }, { k: "inv_yield", l: "Total investment yield (before split)", f: (v) => pct(v, 2) }, { k: "inv_lev", l: "Total investment leverage", f: x2 },
-      { k: "rep", l: "Reported operating ROE", f: pct }, { k: "br_oroe", l: "Reported less standardized (pts)", f: pts },
       { k: "wr_lev", l: "Writing leverage (NPW ÷ equity)", f: x2 }, { k: "res_lev", l: "Reserve leverage", f: x2 }, { k: "fin_lev", l: "Financial leverage", f: pct },
     ];
-    const ov = (r, k) => k === "rep" ? r.m.r.oroe_rep : r.m[k];
+    const ov = (r, k) => r.m[k];
+    const balance = new Set(["res_lev", "fin_lev"]);   // period-end figures: an older half-year is never in the median
     const t2 = h("table", "scorecard capital-table"), h2 = h("tr"); h2.append(h("th", null, "Company")); oc.forEach((c) => h2.append(h("th", "num", c.l)));
     const th2 = h("thead"); th2.append(h2); t2.append(th2); const b2 = h("tbody");
     list.forEach((r) => { const tr = h("tr", r.t === SELF ? "self" : ""); const name = h("td"); name.append(h("span", null, nm(r.t)), h("span", "tk", r.t)); tr.append(name);
       oc.forEach((c) => tr.append(h("td", "num", c.f(ov(r, c.k))))); if (!r.ph) tr.addEventListener("click", () => { st.company = r.t; onState(true); }); b2.append(tr); });
-    const m2 = h("tr", "cohort-row"); m2.append(h("td", null, "Median")); oc.forEach((c) => m2.append(h("td", "num", c.f(median(peers.map((r) => ov(r, c.k))))))); b2.append(m2);
+    const m2 = h("tr", "cohort-row"); m2.append(h("td", null, "Median")); oc.forEach((c) => m2.append(h("td", "num", c.f(median(peers.filter((r) => !balance.has(c.k) || !r.m.lag).map((r) => ov(r, c.k))))))); b2.append(m2);
     t2.append(b2); const w2 = h("div", "tablewrap"); w2.append(t2); det.append(w2,
       defs(null, [
         ["Total investment yield and leverage", "all invested assets before the v5 split (the previous 'investment' figures)."],
         ["Writing leverage", "annualized net premiums written (NPW) ÷ equity; it runs ahead of underwriting leverage when a company is growing."],
         ["Reserve leverage", "net loss reserves ÷ common equity."],
         ["Financial leverage", "(debt + preferred) ÷ (debt + preferred + common equity)."],
-        ["Reported operating ROE", "each company's own definition; the workbook's 'Reported ROE definition' column explains each gap."],
       ]));
     card.append(det);
     container.append(card);
@@ -156,7 +157,7 @@ export function renderCapital(container, cap, st, onState) {
   {
     const card = h("div", "viz-card");
     card.append(h("h3", null, `Where operating ROE comes from · ${viewLab}`),
-      h("p", "viz-sub", "Standardized operating ROE on average common equity, split into underwriting (margin × underwriting leverage), core investment (yield × investment leverage), fund gains, non-P&C businesses, noncontrolling interests, corporate and other, and tax. The dot is operating ROE; a hollow ring means only the pre-tax sum is available."));
+      h("p", "viz-sub", "Operating ROE on average common equity (the same figure as on Results Snapshot), split into underwriting (margin × underwriting leverage), core investment (yield × investment leverage), fund gains, non-P&C businesses, noncontrolling interests, corporate and other, and tax. The dot is operating ROE; a hollow ring means only the pre-tax sum is available."));
     const list = [...rows].sort((a, b) => (b.t === SELF) - (a.t === SELF) || ((isNum(b.m.std_oroe) ? b.m.std_oroe : b.m.pretax ?? -9) - (isNum(a.m.std_oroe) ? a.m.std_oroe : a.m.pretax ?? -9)));
     const W = Math.max(card.clientWidth || 1100, 760) - 40, rowH = 26, left = 230, right = 90, top = 22, H = top + list.length * rowH + 28;
     let lo = 0, hi = 0;
@@ -179,7 +180,7 @@ export function renderCapital(container, cap, st, onState) {
       }
       g.addEventListener("pointermove", (e) => showTip(e, [
         ...COMP.map((c) => ({ value: pct(m[c.k]), label: c.label, color: c.color })),
-        { value: pct(m.std_oroe), label: "Operating ROE (standardized)" },
+        { value: pct(m.std_oroe), label: "Operating ROE" },
         { value: `${pct(m.uw_margin)} × ${x2(m.op_lev)}`, label: "UW margin × underwriting leverage" },
         { value: `${pct(m.core_yield, 2)} × ${x2(m.core_lev)}`, label: "Core yield × core investment leverage" },
         ...(isNum(m.c_fund) ? [{ value: `${pct(m.fund_ret)} × ${x2(m.fund_lev)}`, label: "Fund return × fund leverage" }] : []),
@@ -212,7 +213,7 @@ export function renderCapital(container, cap, st, onState) {
       yt.forEach((t) => { el("line", { x1: L, x2: W - R, y1: y(t), y2: y(t), stroke: INK.grid }, svg); text(svg, L - 8, y(t) + 4, `${t}x`, { "text-anchor": "end", fill: INK.muted, "font-size": 11 }); });
       text(svg, (L + W - R) / 2, H - 6, "Investment leverage →", { "text-anchor": "middle", fill: INK.secondary });
       const yl = text(svg, 14, (T + H - B) / 2, "Underwriting leverage →", { "text-anchor": "middle", fill: INK.secondary }); yl.setAttribute("transform", `rotate(-90 14 ${(T + H - B) / 2})`);
-      const mx = median(pts.filter((p) => p.t !== SELF).map((p) => p.m.inv_lev)), my = median(pts.filter((p) => p.t !== SELF).map((p) => p.m.op_lev));
+      const mx = median(pts.filter((p) => p.t !== SELF && inMed(p)).map((p) => p.m.inv_lev)), my = median(pts.filter((p) => p.t !== SELF && inMed(p)).map((p) => p.m.op_lev));
       el("line", { x1: x(mx), x2: x(mx), y1: T, y2: H - B, stroke: INK.secondary, "stroke-width": 1.2, "stroke-dasharray": "4 3" }, svg);
       el("line", { x1: L, x2: W - R, y1: y(my), y2: y(my), stroke: INK.secondary, "stroke-width": 1.2, "stroke-dasharray": "4 3" }, svg);
       const placed = [];
@@ -243,7 +244,7 @@ export function renderCapital(container, cap, st, onState) {
     const sel = h("select"); cap.tickers.slice().sort((a, b) => (cap.names[a] || a).localeCompare(cap.names[b] || b)).forEach((x) => { const o = h("option", null, `${cap.names[x] || x} (${x})`); o.value = x; if (x === t) o.selected = true; sel.append(o); });
     sel.addEventListener("change", () => { st.company = sel.value; onState(); }); head.append(sel); card.append(head);
     card.append(h("p", "viz-sub", `${ttm ? "Trailing twelve months" : per === "q" ? "Each quarter annualized" : per === "fy" ? "Each full year" : "Year to date at each quarter, annualized"} · bars = components, ${document.documentElement.classList.contains("term") ? "white" : "black"} line = operating ROE, dashed = median operating ROE${COMPANY_NOTES[t] ? " · " + COMPANY_NOTES[t] : ""}`));
-    const ser = cap.periods.filter((p) => p <= asOf && (per !== "fy" || p % 4 === 0)).map((p) => ({ p, m: get(t, p), med: median(cap.tickers.filter((x) => x !== SELF && (!coh || coh.tickers.includes(x))).map((x) => get(x, p)?.std_oroe)) })).filter((s) => s.m && s.m.has);
+    const ser = cap.periods.filter((p) => p <= asOf && (per !== "fy" || p % 4 === 0)).map((p) => ({ p, m: get(t, p), med: median(cap.tickers.filter((x) => x !== SELF && (!coh || coh.tickers.includes(x))).map((x) => (ttm ? getAsOf(x, p) : get(x, p))?.std_oroe)) })).filter((s) => s.m && s.m.has);
     if (ser.length) {
       const W = Math.max(card.clientWidth || 1100, 760) - 40, H = 300, L = 56, R = 20, T = 12, B = 30;
       const vals = []; ser.forEach(({ m, med }) => { let p = 0, n = 0; COMP.forEach((c) => { const v = m[c.k]; if (isNum(v)) { if (v > 0) p += v; else n += v; } }); vals.push(p, n, N0(m.std_oroe), N0(med)); });

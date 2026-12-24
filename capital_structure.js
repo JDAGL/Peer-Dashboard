@@ -47,7 +47,9 @@ const SEG = [
 ];
 
 // Balance-sheet figures for one company at one period end (no fallback).
-export function balanceAt(cap, t, p) {
+// Book value per share is the company's own figure, the one behind BVPS growth on Results Snapshot; the tangible and
+// ex-AOCI versions scale it by the matching equity. asBase: the figure to measure growth from (restated where available).
+export function balanceAt(cap, t, p, asBase) {
   const r = cap.by[`${t}|${p}`];
   if (!r || !isNum(r.ce)) return null;
   const pref = N0(r.pref), ce = r.ce, debt = isNum(r.debt) ? r.debt : null;
@@ -57,13 +59,13 @@ export function balanceAt(cap, t, p) {
   const tce = isNum(gwi) ? ce - gwi : null;
   const tce_xa = isNum(tce) && isNum(aoci) ? tce - aoci : null;
   const sh = isNum(r.shares) && r.shares !== 0 ? r.shares : null;
+  const bvps = asBase ? cap.psBase(t, p) : cap.psEnd(t, p), per = (x) => (isNum(x) && isNum(bvps) && ce ? (bvps * x) / ce : null);
   return {
     r, p, debt, pref, ce, nci: isNum(r.ncieq) ? r.ncieq : null, te: r.te, capital,
     d_cap: div(debt, capital), dp_cap: isNum(debt) ? div(debt + pref, capital) : null,
     aoci, gwi, ce_xa, tce, tce_xa,
     aoci_eff: div(aoci, tce_xa), aoci_ce: div(aoci, ce), gw_ce: div(gwi, ce),
-    shares: sh, bvps: div(ce, sh), bvps_xa: div(ce_xa, sh), tbvps: div(tce, sh), tbvps_xa: div(tce_xa, sh),
-    bvps_rep: r.bvps_rep, tbvps_rep: r.tbvps_rep,
+    shares: sh, bvps, bvps_xa: per(ce_xa), tbvps: per(tce), tbvps_xa: per(tce_xa), bvps_calc: cap.psCalc(r), tbvps_rep: r.tbvps_rep,
   };
 }
 
@@ -78,11 +80,11 @@ export function renderCapitalStructure(container, cap, st, onState) {
     let b = balanceAt(cap, t, asOf), lag = null;
     if (!b && cap.by[`${t}|${asOf - 1}`]?.qc === 2) { b = balanceAt(cap, t, asOf - 1); if (b) lag = `${(asOf - 1) % 4 === 2 ? "H1" : "H2"} ${String(fyOf(asOf - 1)).slice(2)}`; }
     if (!b) return null;
-    const py = balanceAt(cap, t, b.p - 4);
+    const py = balanceAt(cap, t, b.p - 4, true);
     const g = (k) => (py && isNum(b[k]) && isNum(py[k]) && py[k] !== 0 ? b[k] / py[k] - 1 : null);
     const k = (calc, rep) => (isNum(calc) && isNum(rep) && rep !== 0 ? calc / rep - 1 : null);
-    return { ...b, lag, g_bvps: g("bvps"), g_tbvps: g("tbvps"), g_tbvps_xa: g("tbvps_xa"), g_ce: g("ce"), g_tce: g("tce"),
-      k_bvps: k(b.bvps, b.bvps_rep), k_tbvps: k(b.tbvps, b.tbvps_rep) };
+    return { ...b, lag, g_bvps: cap.bvpsYoY(t, b.p), g_tbvps: g("tbvps"), g_tbvps_xa: g("tbvps_xa"), g_ce: g("ce"), g_tce: g("tce"),
+      k_bvps: k(b.bvps_calc, b.bvps), k_tbvps: k(b.tbvps, b.tbvps_rep) };
   };
   const rows = tickers.map((t) => ({ t, m: bal(t) })).filter((r) => r.m);
   const lagOf = Object.fromEntries(rows.filter((r) => r.m.lag).map((r) => [r.t, r.m.lag]));
@@ -94,6 +96,8 @@ export function renderCapitalStructure(container, cap, st, onState) {
   const peers = rows.filter((r) => r.t !== SELF);
   const asLab = `as at ${plabel(asOf)}`;
   const missing = tickers.filter((t) => !rows.some((r) => r.t === t));
+  // Medians follow Results Snapshot: an older half-year is shown but not counted (twelve-month flows in a TTM view are).
+  const inMed = (r, id) => !r.m?.lag || (id === "dep" && per === "ttm");
   const goTrend = (t) => { st.company = t; onState(true); };
 
   // Generic sortable table: groups of columns, Ascot pinned, median row.
@@ -122,7 +126,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
       if (!r.ph) tr.addEventListener("click", () => goTrend(r.t)); tb.append(tr);
     });
     const med = h("tr", "cohort-row"); med.append(h("td", null, "Median"));
-    cols.forEach((c) => med.append(h("td", "num" + (c.first ? " gstart" : ""), c.med ? c.f(median(list.filter((r) => r.t !== SELF).map((r) => v(r, c)))) : "")));
+    cols.forEach((c) => med.append(h("td", "num" + (c.first ? " gstart" : ""), c.med ? c.f(c.medV ? c.medV() : median(list.filter((r) => r.t !== SELF && inMed(r, id)).map((r) => v(r, c)))) : "")));
     if (flagFn) med.append(h("td")); tb.append(med);
     tbl.append(tb); const wrap = h("div", "tablewrap"); wrap.append(tbl); const sn = selfNote(); if (sn) wrap.append(sn); return wrap;
   }
@@ -238,11 +242,11 @@ export function renderCapitalStructure(container, cap, st, onState) {
   // ---------- 4. per share ----------
   {
     const card = h("div", "viz-card");
-    card.append(h("h3", null, `Book value per share · ${asLab}`), h("p", "viz-sub", "Calculated from the balances above ÷ common shares outstanding (millions), in each company's reporting currency per share. YoY = change from the same period-end a year earlier. ⚑ = calculated differs from reported by more than 1%, or the company uses its own definition (hover for detail)."));
+    card.append(h("h3", null, `Book value per share · ${asLab}`), h("p", "viz-sub", "BVPS is the company's published figure (common equity ÷ shares where none is published); the tangible and ex-AOCI versions scale it by the equity above. YoY = change from the same period-end a year earlier, the same figure as on Results Snapshot. ⚑ = differs from equity ÷ share count, or from published tangible BVPS, by more than 1%, or the company uses its own definition (hover for detail)."));
     const flags = (r) => {
       const f = [];
-      if (isNum(r.m.k_bvps) && Math.abs(r.m.k_bvps) > 0.01) f.push(`Book value per share: calculated ${ps(r.m.bvps)} vs reported ${ps(r.m.bvps_rep)}`);
-      if (isNum(r.m.k_tbvps) && Math.abs(r.m.k_tbvps) > 0.01) f.push(`Tangible book value per share: calculated ${ps(r.m.tbvps)} vs reported ${ps(r.m.tbvps_rep)}`);
+      if (isNum(r.m.k_bvps) && Math.abs(r.m.k_bvps) > 0.01) f.push(`Book value per share: ${ps(r.m.bvps)} as published vs ${ps(r.m.bvps_calc)} from common equity ÷ the share count shown`);
+      if (isNum(r.m.k_tbvps) && Math.abs(r.m.k_tbvps) > 0.01) f.push(`Tangible book value per share: standardized ${ps(r.m.tbvps)} vs reported ${ps(r.m.tbvps_rep)}`);
       if (TBV_NOTES[r.t]) f.push(TBV_NOTES[r.t]);
       return f;
     };
@@ -260,11 +264,10 @@ export function renderCapitalStructure(container, cap, st, onState) {
         { k: "g_tbvps_xa", l: "Tangible BVPS ex-AOCI", v: (m) => m.g_tbvps_xa, f: pct, med: true },
       ] },
       { l: "Reported", cols: [
-        { k: "bvps_rep", l: "BVPS", v: (m) => m.bvps_rep, f: ps },
         { k: "tbvps_rep", l: "Tangible BVPS", v: (m) => m.tbvps_rep, f: ps },
       ] },
     ], tableRows, (m) => m.g_tbvps, flags));
-    card.append(h("p", "viz-note", "BVPS = common equity ÷ shares; tangible BVPS = (common equity − goodwill and intangibles) ÷ shares; ex-AOCI versions take AOCI out first. Growth is not adjusted for dividends (the book value build below adds them back). Stock splits are restated in the workbook (RLI 2-for-1, January 2025; W. R. Berkley 3-for-2, June 2024)."));
+    card.append(h("p", "viz-note", "Tangible BVPS = BVPS × (common equity − goodwill and intangibles) ÷ common equity; ex-AOCI versions take AOCI out first. SiriusPoint's share count here is diluted, so equity ÷ shares is below its published BVPS per common share. Growth is not adjusted for dividends (the book value build below adds them back). Stock splits are restated in the workbook (RLI 2-for-1, January 2025; W. R. Berkley 3-for-2, June 2024)."));
     container.append(card);
   }
 
@@ -309,11 +312,15 @@ export function renderCapitalStructure(container, cap, st, onState) {
     // Net capital returned = dividends + buybacks − equity issued, as % of average common equity ex-AOCI, annualized.
     // Equity issued = the book value build residual (shares sold, stock compensation, other equity changes) less shares issued for acquisitions.
     const P = (f, v) => (isNum(v) && f.avgXA > 0 ? (v * f.ann) / f.avgXA : null);
-    const calc = (f) => {
+    // Operating ROE: the same figure as on every other tab (roe.js), on average common equity including AOCI.
+    const opRoe = (t, e) => (per === "q" ? cap.quarter(t, e) : per === "ttm" ? cap.ttm(t, e) : cap.ytd(t, e))?.std_oroe ?? null;
+    // Its median covers every company with an operating ROE, including those missing dividends or buybacks here, as on Returns.
+    const medRoe = () => median(tickers.filter((t) => t !== SELF).map((t) => opRoe(t, asOf) ?? (per === "ttm" && cap.by[`${t}|${asOf - 1}`]?.qc === 2 ? opRoe(t, asOf - 1) : null)));
+    const calc = (f, t) => {
       const issNet = isNum(f.iss) ? f.iss - N0(f.acqSh) : null;
       const issued = isNum(issNet) ? Math.max(0, issNet) : null, otherDown = isNum(issNet) && issNet < 0 ? -issNet : 0;
       const net = isNum(issued) ? f.dv + f.bb - issued : null;
-      return { ...f, issued, otherDown, net, roe: P(f, f.base), dvp: P(f, f.dv), bbp: P(f, f.bb), issp: isNum(issued) ? -P(f, issued) : null, netp: P(f, net),
+      return { ...f, issued, otherDown, net, roe: opRoe(t, f.endP), dvp: P(f, f.dv), bbp: P(f, f.bb), issp: isNum(issued) ? -P(f, issued) : null, netp: P(f, net),
         payout: f.base > 0 && isNum(net) ? net / f.base : null };
     };
     const DSEG = [
@@ -331,8 +338,8 @@ export function renderCapitalStructure(container, cap, st, onState) {
     const head = h("div", "trend-head"); head.append(h("h3", null, `Capital returned to shareholders · ${perLab}`));
     const sl = h("label", "muted", "Sort by "), sel = h("select"); DSORTS.forEach((x) => { const o = h("option", null, x.label); o.value = x.k; if (x.k === ds.k) o.selected = true; sel.append(o); });
     sel.addEventListener("change", () => { st.depSort = sel.value; onState(); }); sl.append(sel); head.append(sl); card.append(head);
-    card.append(h("p", "viz-sub", "Dividends and buybacks to the right, equity issued (including stock compensation) to the left; the " + INKNAME() + " marker is net capital returned. All % of average common equity ex-AOCI, annualized. Operating ROE is shown alongside for context: net returned below ROE means capital was kept. Payout = net returned ÷ operating income. ‡ = net income used where no operating measure is published. Click a company for its trend."));
-    const fl = tickers.map((t) => ({ t, f: flowAt(t) })).filter((r) => r.f).map((r) => ({ t: r.t, m: calc(r.f) }));
+    card.append(h("p", "viz-sub", "Dividends and buybacks to the right, equity issued (including stock compensation) to the left; the " + INKNAME() + " marker is net capital returned. All % of average common equity ex-AOCI, annualized. Operating ROE is shown alongside for context and is the same figure as on every other tab (average common equity including AOCI). Payout = net returned ÷ operating income: below 100% means capital was kept. ‡ = payout uses net income because no after-tax operating measure is published. Click a company for its trend."));
+    const fl = tickers.map((t) => ({ t, f: flowAt(t) })).filter((r) => r.f).map((r) => ({ t: r.t, m: calc(r.f, r.t) }));
     const flag = Object.fromEntries(fl.map((r) => [r.t, (r.m.lag ? ` (${r.m.lag})` : "") + (r.m.niBase ? " ‡" : "")]));
     const dnm = (t) => (cap.names[t] || (t === SELF ? "Ascot Group" : t)) + (flag[t] || "");
     const shown = fl.filter((r) => isNum(r.m.netp));
@@ -396,9 +403,8 @@ export function renderCapitalStructure(container, cap, st, onState) {
         { k: "bbp", l: "Buybacks", v: g("bbp"), f: pct, med: true },
         { k: "issp", l: "Equity issued (−)", v: g("issp"), f: pct, med: true },
         { k: "netp", l: "= Net returned", v: g("netp"), f: pct, med: true, total: true },
-        { k: "roe", l: "Operating ROE", v: g("roe"), f: pct, med: true },
       ] },
-      { l: "Earnings", cols: [{ k: "payout", l: "Payout ratio", v: g("payout"), f: pct, med: true }] },
+      { l: "Earnings", cols: [{ k: "roe", l: "Operating ROE", v: g("roe"), f: pct, med: true, medV: medRoe }, { k: "payout", l: "Payout ratio", v: g("payout"), f: pct, med: true }] },
       { l: "$m", cols: [
         { k: "dv$", l: "Dividends", v: g("dv"), f: usd },
         { k: "bb$", l: "Buybacks", v: g("bb"), f: usd },
@@ -410,7 +416,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
       { l: "Other", cols: [{ k: "shChg", l: "Share count YoY", v: g("shChg"), f: pct, med: true }] },
     ], tRows, (m) => m?.netp);
     card.append(tbl);
-    card.append(h("p", "viz-note", "Dividends are common dividends declared (including specials) and buybacks are share repurchases, both summed over the period and annualized for quarter and YTD views. Equity issued = the residual of the book value build (change in common equity less net income, the change in AOCI, dividends and buybacks): shares sold, stock compensation and other equity changes, less any shares issued as acquisition consideration (those are deal payments, not capital raised). Where the residual is negative (for example a purchase of noncontrolling interests above book value), it is not counted as capital returned; the tooltip shows it as other equity reductions. Equity is average common equity excluding AOCI (bond-market marks), so operating ROE here can differ from the Returns tab, which includes AOCI. Payout ratio is shown only where operating income is positive."));
+    card.append(h("p", "viz-note", "Dividends are common dividends declared (including specials) and buybacks are share repurchases, both summed over the period and annualized for quarter and YTD views. Equity issued = the residual of the book value build (change in common equity less net income, the change in AOCI, dividends and buybacks): shares sold, stock compensation and other equity changes, less any shares issued as acquisition consideration (those are deal payments, not capital raised). Where the residual is negative (for example a purchase of noncontrolling interests above book value), it is not counted as capital returned; the tooltip shows it as other equity reductions. The capital-return percentages use average common equity excluding AOCI (bond-market marks); operating ROE includes AOCI, as on every other tab. Payout ratio is shown only where operating income is positive."));
     // acquisitions closed in the period (Deals tab)
     if (cap.hasAcq) {
       const inWin = (d) => tickers.includes(d.ticker) && d.pidx >= (per === "q" ? asOf : per === "ttm" ? asOf - 3 : Math.floor((asOf - 1) / 4) * 4 + 1) && d.pidx <= asOf;
@@ -504,7 +510,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
         g.addEventListener("pointermove", (e) => showTip(e, [
           ...BC.map((c) => ({ value: pct(comp(m, c.k)), label: c.k === "op" && !isNum(m[pre + "op"]) ? "Net income (no operating split)" : c.label, color: c.color })),
           { value: pct(tot), label: tang ? "Tangible equity growth" : "Common equity growth" },
-          { value: pct(tang ? m.g_tbvps : m.g_bvps), label: tang ? "Tangible BVPS growth" : "BVPS growth" },
+          { value: pct(tang ? m.g_tbvps : m.g_bvps), label: (tang ? "Tangible BVPS growth" : "BVPS growth") + (bper === "ttm" || bv.per !== "cum" && per === "fy" ? "" : " over the period") },
           { value: pct(pg), label: "Per-share growth plus dividends" },
           ...(isNum(m.r.g_rep) && bper === "q" && !tang ? [{ value: pct(m.r.g_rep), label: "Reported growth plus dividends" }] : []),
         ], `${bnm(t)} · ${perLab}`));
@@ -518,9 +524,9 @@ export function renderCapitalStructure(container, cap, st, onState) {
     const cols = [
       ...BC.map((c) => ({ l: c.label.replace(" (issuance, stock compensation, other)", ""), v: (m) => comp(m, c.k), f: pct })),
       { l: tang ? "= Tangible equity growth" : "= Equity growth", v: total, f: pct, b: true },
-      { l: tang ? "Tangible BVPS growth" : "BVPS growth", v: (m) => (tang ? m.g_tbvps : m.g_bvps), f: pct },
+      { l: (tang ? "Tangible BVPS growth" : "BVPS growth") + (bper === "ttm" || bv.per !== "cum" && per === "fy" ? "" : " over the period"), v: (m) => (tang ? m.g_tbvps : m.g_bvps), f: pct },
       { l: "Per share + dividends", v: psg, f: pct, b: true },
-      ...(bper === "q" && !tang ? [{ l: "Reported growth + dividends", v: (m) => m.r.g_rep, f: pct }, { l: "BVPS: calc vs reported", v: (m) => m.k_bvps, f: (v) => (!isNum(v) ? "–" : `${(v * 100).toFixed(1)}%`) }] : []),
+      ...(bper === "q" && !tang ? [{ l: "Reported growth + dividends", v: (m) => m.r.g_rep, f: pct }, { l: "BVPS: equity ÷ shares vs reported", v: (m) => m.k_bvps, f: (v) => (!isNum(v) ? "–" : `${(v * 100).toFixed(1)}%`) }] : []),
     ];
     if (brows.length) {
       const tbl = h("table", "scorecard capital-table"), thr = h("tr"); thr.append(h("th", null, "Company")); cols.forEach((c) => thr.append(h("th", "num", c.l))); thr.append(h("th", null, ""));
@@ -530,7 +536,7 @@ export function renderCapitalStructure(container, cap, st, onState) {
         const fl = bper === "q" ? cap.flags(cap.quarter(r.t, r.m.r.pidx)).filter((x) => /book value|BVPS|Equity bridge/i.test(x)) : [];
         const ftd = h("td", "flag", fl.length ? "⚑" : ""); if (fl.length) ftd.title = fl.join(" · ") + (r.m.r.notes ? "\n\nNotes: " + String(r.m.r.notes).slice(0, 600) : ""); tr.append(ftd);
         tr.addEventListener("click", () => goTrend(r.t)); tb.append(tr); });
-      const med = h("tr", "cohort-row"); med.append(h("td", null, "Median")); cols.forEach((c) => med.append(h("td", "num", c.f(median(list.filter((r) => r.t !== SELF).map((r) => c.v(r.m))))))); med.append(h("td")); tb.append(med);
+      const med = h("tr", "cohort-row"); med.append(h("td", null, "Median")); cols.forEach((c) => med.append(h("td", "num", c.f(median(list.filter((r) => r.t !== SELF && !r.m.lag).map((r) => c.v(r.m))))))); med.append(h("td")); tb.append(med);
       tbl.append(tb); const wrap = h("div", "tablewrap"); wrap.append(tbl); card.append(wrap);
     }
     card.append(h("p", "viz-note", "Each row adds across: operating income + non-operating items + other comprehensive income" + (tang ? " + goodwill and intangibles" : "") + " + dividends + repurchases + other = " + (tang ? "tangible" : "common") + " equity growth. 'Other' is the residual (share issuance, stock compensation, acquisitions, noncontrolling-interest transactions); in the quarter view it is checked against each company's statement of changes in equity (⚑ if they differ). Per-share growth plus dividends = (closing − opening book value per share + dividends per share) ÷ opening book value per share; calculated book value per share is checked against the reported figure. Not annualized. YTD, TTM and cumulative views simply add the periods' flows (no compounding of dividends)."));

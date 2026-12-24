@@ -285,7 +285,8 @@
         Ascot is pinned to the top once its tab is in the workbook; it is excluded from the averages and median and always shown whatever the listing filter. Rank: 1 = best among the companies shown (lower is better for ratios and their changes).
         <span class="lt-only">Ascot's figures are <span class="good">green</span> when better than the median and <span class="bad">red</span> when worse.</span>
         US-listed = NYSE / Nasdaq (including Bermuda-domiciled companies); London-listed = Beazley, Hiscox, Lancashire, Conduit.
-        † Operating ROE calculated from operating income and book value because none was reported.
+        Operating ROE = annualized operating income ÷ average common equity, the same formula for every company and on every tab; companies' own published ROEs are not used because their definitions differ. Blank where any quarter in the view is missing.
+        Averages, medians and ranks count only companies with every quarter of the view filled.
         ‡ Net premiums written (NPW) growth, not gross: the company does not disclose gross premiums written. Hartford = P&amp;C written premiums; Old Republic = General Insurance / Specialty segment, excluding Title (consolidated NPW is not disclosed before 2023). Excluded from the P&amp;C Universe aggregate GPW growth.
         <span class="lt-only">Click a column heading to sort.</span>
       </p>
@@ -405,7 +406,7 @@
 
 <script type="module">
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { VIEW_TYPES, METRICS, compute, stats, ranks, latestPeriod } from "./engine.js";
+import { VIEW_TYPES, METRICS, compute, stats, ranks, latestPeriod, linkCapital } from "./engine.js";
 import { parseWorkbook, parseReserveWorkbook, isReserveWorkbook } from "./parse.js";
 import { renderReserves, buildModel, qLabel, MEASURES as R_MEASURES } from "./reserves.js";
 import { renderSummary, COHORTS } from "./reserves_summary.js";
@@ -475,20 +476,18 @@ async function loadData() {
   if (state.cap) $("capInfo").textContent = $("csInfo").textContent = info(cpRow);
   $("capEmpty").classList.toggle("hidden", !!state.cap); $("capBody").classList.toggle("hidden", !state.cap);
   $("csEmpty").classList.toggle("hidden", !!state.cap); $("csBody").classList.toggle("hidden", !state.cap);
-  if (state.tab === "capital") renderCapitalTab();
-  if (state.tab === "capstr") renderCapStrTab();
   // context notes for Quarter in Review (shared settings row; editors write it)
   { const { data: nrow } = await sb.from("dash_settings").select("value").eq("key", "recap_notes").maybeSingle(); state.notes = nrow?.value || {}; }
   // tracker
-  if (!trRow) { state.data = null; $("noData").classList.remove("hidden"); $("dashBody").classList.add("hidden"); $("dataInfo").textContent = ""; if (state.tab === "reserving") renderReservingTab(); return; }
-  try { state.data = await fetchData(trRow.id); } catch (e) { $("dataInfo").textContent = "Could not load data: " + e.message; return; }
-  state.meta = trRow;
+  if (!trRow) { state.data = null; $("noData").classList.remove("hidden"); $("dashBody").classList.add("hidden"); $("dataInfo").textContent = ""; if (state.tab === "reserving") renderReservingTab(); if (state.tab === "capital") renderCapitalTab(); if (state.tab === "capstr") renderCapStrTab(); return; }
+  try { state.data = await fetchData(trRow.id); } catch (e) { $("dataInfo").textContent = "Could not load data: " + e.message; if (state.tab === "capital") renderCapitalTab(); if (state.tab === "capstr") renderCapStrTab(); return; }
+  state.meta = trRow; linkCapital(state.data, state.cap);
   $("dataInfo").textContent = info(trRow);
   state.self = detectSelf(state.data);
   const years = [...new Set(state.data.periods.map((p) => p.fy))];
   if (!years.includes(state.view.fy)) Object.assign(state.view, latestPeriod(state.data));
   $("noData").classList.add("hidden"); $("dashBody").classList.remove("hidden");
-  renderControls(); render(); if (state.tab === "charts") renderChartsTab(); if (state.tab === "reserving") renderReservingTab(); if (state.tab === "uw") renderUwTab(); if (state.tab === "univ") renderUnivTab(); if (state.tab === "recap") renderRecapTab();
+  renderControls(); render(); if (state.tab === "charts") renderChartsTab(); if (state.tab === "reserving") renderReservingTab(); if (state.tab === "uw") renderUwTab(); if (state.tab === "univ") renderUnivTab(); if (state.tab === "recap") renderRecapTab(); if (state.tab === "capital") renderCapitalTab(); if (state.tab === "capstr") renderCapStrTab();
 }
 
 async function loadHistory() {
@@ -602,8 +601,8 @@ function render() {
         const x = r[m.key], med = st.median[m.key];
         let cls = YOY.has(m.key) && x !== null && r.priorQWithData !== r.qWithData ? "warn" : "";
         if (self && x !== null && med !== null && x !== med) cls = better(x, med, m) ? "good" : "bad";
-        const dag = m.key === "oroe" && r.oroeBasis === "Calculated" ? " †" : m.key === "gpwGrowth" && r.growthBasis === "NPW" ? " ‡" : "";
-        const ns = x === null ? [] : (vn.cells[r.ticker]?.[m.key] || []).map(noteNo).filter((k) => k > 0);
+        const dag = m.key === "gpwGrowth" && r.growthBasis === "NPW" ? " ‡" : "";
+        const ns = x === null && m.key !== "oroe" ? [] : (vn.cells[r.ticker]?.[m.key] || []).map(noteNo).filter((k) => k > 0);
         const sup = ns.length ? `<sup class="fn">${ns.join(",")}</sup>` : "";
         if (term) cls = x === null || x === undefined ? "nil" : `${cls} ${changeClass(m.key, x)}`;
         return `<td class="${cls}">${fmt(x, m.fmt)}${term ? dag.trim() : dag}${sup}</td>`;
@@ -730,7 +729,7 @@ function renderRecapTab() {
   periodOptions("rFy", "rQ", v, snapView(v, trackerAvail(state.data)));
   $("rQWrap").classList.toggle("hidden", v.type === "Annual");
   try { localStorage.setItem("dashView", JSON.stringify(v)); } catch {}
-  let cap = null; try { cap = state.cap ? buildCapital(state.cap) : null; } catch { cap = null; }
+  let cap = null; try { cap = state.cap ? buildCapital(state.cap, state.data) : null; } catch { cap = null; }
   renderRecap($("recapArea"), { data: state.data, cap, view: { ...v }, self: state.self, notes: state.notes, isEditor: state.isEditor, isActive: () => state.tab === "recap",
     onSaveNotes: async (notes) => {
       const { error } = await sb.from("dash_settings").upsert({ key: "recap_notes", value: notes, updated_at: new Date().toISOString() });
@@ -794,7 +793,7 @@ try { const c = JSON.parse(localStorage.getItem("capOpts") || "null"); if (c) Ob
 try { const c = JSON.parse(localStorage.getItem("capStrOpts") || "null"); if (c) Object.assign(state.sst, c); } catch {}
 // ids: view-type toggle, fiscal year, quarter, quarter wrapper, cohort select, area, trend card id
 function capControls(ids, st) {
-  const cap = buildCapital(state.cap);
+  const cap = buildCapital(state.cap, state.data);
   // same period control as Results Snapshot and Snapshot Charts (shared selection), limited to the capital workbook's periods
   const type = VIEW_TYPES.includes(state.view.type) ? state.view.type : "Quarterly";
   const v = { type, fy: state.view.fy, q: state.view.q };   // local copy: the capital workbook may cover different periods from the tracker

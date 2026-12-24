@@ -10,7 +10,7 @@
 // Median = the middle company. Ascot is never in the aggregates; it is shown alongside.
 // Change = the figure now less the figure a year earlier, on the same companies (matched sample) for ratios and ROE.
 // For GPW growth the change is growth now less growth a year earlier: positive = accelerating.
-import { compute, window as viewWindow } from "./engine.js";
+import { compute, statValues, counts, window as viewWindow } from "./engine.js";
 import { showTip, hideTip, el, text, niceTicks, scale, legend } from "./charts.js";
 import { COHORTS } from "./reserves_summary.js";
 
@@ -47,21 +47,25 @@ const wavg = (rows, v, w) => { const W = sum(rows, w); return rows.length && W >
 // One group, one measure, one compute() result. Returns { v, c, n, tickers }: value, change vs a year earlier (pts, ratios/ROE only), companies used.
 export function aggregate(res, g, m, basis, self) {
   const rows = res.rows.filter((r) => r.ticker !== self && g.tickers.includes(r.ticker));
+  // Median company: the same companies and figures as the median on Results Snapshot.
+  if (basis === "med") {
+    const ok = rows.filter((r) => counts(r, m.k)), mt = m.k === "gpwGrowth" ? [] : ok.filter((r) => r.priorQWithData >= r.inView && isNum(r.prior[m.k]));
+    return { v: median(statValues(rows, m.k, self)), c: mt.length ? (median(mt.map((r) => r[m.k])) - median(mt.map((r) => r.prior[m.k]))) * 100 : null, n: ok.length, tickers: ok.map((r) => r.ticker) };
+  }
   if (m.k === "gpwGrowth") {
     const ok = rows.filter((r) => r.qWithData >= r.inView && r.qWithData === r.priorQWithData && isNum(r.detail.gpw) && isNum(r.prior.gpw) && r.prior.gpw > 0);
     if (!ok.length) return { v: null, c: null, n: 0, tickers: [] };
-    const v = basis === "med" ? median(ok.map((r) => r.gpwGrowth)) : sum(ok, (r) => r.detail.gpw) / sum(ok, (r) => r.prior.gpw) - 1;
+    const v = sum(ok, (r) => r.detail.gpw) / sum(ok, (r) => r.prior.gpw) - 1;
     return { v, c: null, n: ok.length, tickers: ok.map((r) => r.ticker) };
   }
   const wc = (r) => weight(m, r.detail, r.qWithData, r.inView), wp = (r) => weight(m, r.prior, r.priorQWithData, r.inView);
   // Only companies with every quarter of the view filled (a TTM figure built on fewer quarters is not a TTM figure).
   const ok = rows.filter((r) => r.qWithData >= r.inView && isNum(r[m.k]) && isNum(wc(r)));
   if (!ok.length) return { v: null, c: null, n: 0, tickers: [] };
-  const v = basis === "med" ? median(ok.map((r) => r[m.k])) : wavg(ok, (r) => r[m.k], wc);
+  const v = wavg(ok, (r) => r[m.k], wc);
   const mt = ok.filter((r) => r.priorQWithData >= r.inView && isNum(r.prior[m.k]) && isNum(wp(r)));
   let c = null;
-  if (mt.length) c = basis === "med" ? (median(mt.map((r) => r[m.k])) - median(mt.map((r) => r.prior[m.k]))) * 100
-    : (wavg(mt, (r) => r[m.k], wc) - wavg(mt, (r) => r.prior[m.k], wp)) * 100;
+  if (mt.length) c = (wavg(mt, (r) => r[m.k], wc) - wavg(mt, (r) => r.prior[m.k], wp)) * 100;
   return { v, c, n: ok.length, tickers: ok.map((r) => r.ticker) };
 }
 
@@ -69,7 +73,7 @@ export function aggregate(res, g, m, basis, self) {
 function single(res, t, m) {
   const r = res.rows.find((x) => x.ticker === t); if (!r) return { v: null, c: null };
   if (r.qWithData < r.inView) return { v: null, c: null };
-  if (m.k === "gpwGrowth") return { v: r.qWithData === r.priorQWithData ? r.gpwGrowth : null, c: null };
+  if (m.k === "gpwGrowth") return { v: r.gpwGrowth, c: null };
   return { v: r[m.k], c: isNum(r[m.k]) && isNum(r.prior[m.k]) && r.priorQWithData >= r.inView ? (r[m.k] - r.prior[m.k]) * 100 : null };
 }
 
@@ -210,12 +214,12 @@ export function renderUniverse(container, data, view, st, onState, self) {
     const t = h("p"); t.style.margin = "8px 0 4px"; t.append(h("strong", null, "How to read this tab")); box.append(t);
     add("Aggregate P&C universe", `the ${UNIVERSE.tickers.length} listed companies in the four cohorts below, taken together. It is weighted to the largest companies, so it moves mostly with the large commercial carriers; it is a view of this group of companies, not the whole market (no mutuals, little personal lines). Ascot is never included; it is shown alongside.`);
     add("Cohorts", COHORTS.map((c) => `${c.label} (${c.tickers.join(", ")})`).join("; ") + ".");
-    add("Weighted", "the figure for the cohort's combined book. Ratios: each company's ratio weighted by its net premiums earned (NPE). GPW growth: total gross premiums written now ÷ total a year earlier − 1. Operating ROE: each company's operating ROE weighted by its common equity at period end.");
-    add("Median company", "the middle company's figure: shows what is typical, with the largest companies counting no more than the smallest. A big gap between weighted and median is itself a finding.");
+    add("Weighted", "the figure for the cohort's combined book. Ratios: each company's ratio weighted by its net premiums earned (NPE). GPW growth: total gross premiums written now ÷ total a year earlier − 1. Operating ROE: each company's operating ROE (annualized operating income ÷ average common equity) weighted by its common equity at period end.");
+    add("Median company", "the middle company's figure, the same median as on Results Snapshot (GPW growth uses net premiums where a company does not disclose gross): shows what is typical, with the largest companies counting no more than the smallest. A big gap between weighted and median is itself a finding.");
     add("Complete periods only", "a company counts in a period only when every quarter of the view is filled (for example all four quarters of a TTM view); a company with missing quarters is left out of that period rather than counted on a partial figure.");
     add("Same companies", "every comparison with a year earlier uses only companies with figures in both periods, so companies entering or leaving the data do not show up as a change. GPW growth uses only companies with the same quarters filled in both periods.");
     add("What growth includes", "reported growth, including acquisitions and disposals (for example Travelers' Canadian sale, Skyward's Apollo purchase) and currency. It is not organic growth.");
-    add("Company figures", "each company's ratio, growth and ROE are exactly what Results Snapshot shows for the same view, as each company defines them (cat thresholds, PYD and operating income definitions differ).");
+    add("Company figures", "each company's ratio, growth and ROE are exactly what Results Snapshot shows for the same view. Operating ROE uses one formula for every company; cat thresholds, PYD and operating income follow each company's own definition.");
     add("Half-year reporters", "Beazley, Hiscox, Lancashire and Conduit report only H1 and H2. In quarterly views they enter in Q2 and Q4 with half-year figures, weighted as one quarter of premium; they are absent from Q1 and Q3 quarterly views. TTM views avoid this.");
     add("History", "the series runs from the first period with data; the backfill of earlier years will extend it.");
     container.append(box);

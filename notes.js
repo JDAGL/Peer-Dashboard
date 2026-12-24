@@ -9,6 +9,8 @@ const f1 = (v) => (v < 0 ? "−" : "") + Math.abs(v).toLocaleString("en-US", { m
 
 // Fixed notes.
 export const NOTE_TEXT = {
+  mklRoe: "Markel: no operating ROE, because Markel publishes operating income before tax only.",
+  ldRoe: "Beazley, Lancashire and Conduit: no operating ROE, because they publish no after-tax operating income. Hiscox starts in 2024.",
   mkl: "Markel: 2024 onward is the recast Markel Insurance segment (adds run-off lines, excludes State National's auto collateral protection product; gross premiums exclude Nephila fronting). Markel published no recast 2023 quarters, so year-over-year comparisons that reach back to 2023 quarters cross a basis change of about 3% of premiums. Full year 2023 is recast, so Annual 2024 vs 2023 is like-for-like (Annual 2023 vs 2022 is not).",
   lre: "Lancashire 2023: prior-year development and catastrophe losses are as reported, including reinstatement premiums and expense provisions; 2024 onward exclude them. No restated 2023 figures were published.",
 };
@@ -48,6 +50,8 @@ export function viewNotes(data, view) {
   const ytdView = view.type === "YTD" || view.type === "Annual";
 
   for (const c of data.companies) {
+    if (c.ticker === "MKL") add("MKL", ["oroe"], "mklRoe", NOTE_TEXT.mklRoe);
+    if (["BEZ", "LRE", "CRE"].includes(c.ticker)) add(c.ticker, ["oroe"], "ldRoe", NOTE_TEXT.ldRoe);
     if (c.ticker === "MKL" && mklMixed(data, c, view, start, end)) add("MKL", YOY, "mkl", NOTE_TEXT.mkl);
     if (c.ticker === "LRE" && yearsIn.has(2023)) add("LRE", ["pydr", "catr", "ay", "ayx"], "lre", NOTE_TEXT.lre);
 

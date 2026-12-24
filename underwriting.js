@@ -1,7 +1,7 @@
 // Underwriting Detail tab: what each company's combined ratio is made of.
 // Combined ratio = accident-year ex-cat loss ratio + cat loss ratio + prior-year development (PYD) + expense ratio + other.
 // Uses the tracker engine (engine.js compute), so every ratio matches Results Snapshot for the same view.
-import { compute, window as viewWindow } from "./engine.js";
+import { compute, statValues, window as viewWindow } from "./engine.js";
 import { showTip, hideTip, el, text, niceTicks, scale, legend } from "./charts.js";
 import { COHORTS } from "./reserves_summary.js";
 
@@ -38,21 +38,10 @@ const SORTS = [
 ];
 const SORT_KEY = "uwStackSort";
 
-// Does the company disclose `key` for every reporting period in the view's window?
-function covered(c, key, data, view) {
-  const { start, end } = viewWindow(data, view);
-  const ytdView = view.type === "YTD" || view.type === "Annual";
-  if (ytdView && end >= 1 && isNum(c.ytd?.[key]?.[end - 1])) return true;
-  let need = 0, have = 0;
-  for (let n = Math.max(1, start); n <= end; n++) { const qc = N0(c.qc?.[n - 1]); need += qc; if (isNum(c.m[key]?.[n - 1])) have += qc; }
-  return need > 0 && have === need;
-}
-
 // Components for one company row of compute(); null if no combined ratio.
 function split(row, c, data, view) {
   if (!row || !isNum(row.cr) || !isNum(row.lr) || !isNum(row.er)) return null;
-  const hasCat = covered(c, "catr", data, view) && isNum(row.catr);
-  const hasPyd = covered(c, "pydr", data, view) && isNum(row.pydr);
+  const hasCat = isNum(row.catr), hasPyd = isNum(row.pydr);   // engine.js blanks them unless disclosed for the whole view
   const m = { cr: row.cr, lr: row.lr, er: row.er, oth: row.cr - row.lr - row.er, cat: hasCat ? row.catr : null, pyd: hasPyd ? row.pydr : null, hasCat, hasPyd, seg: {} };
   if (Math.abs(m.oth) < 0.0005) m.oth = 0;
   if (hasCat && hasPyd) m.seg.ayx = row.lr - row.catr - row.pydr;
@@ -63,8 +52,9 @@ function split(row, c, data, view) {
   if (hasPyd) m.seg.pyd = row.pydr;
   m.seg.er = row.er; m.seg.oth = m.oth;
   m.ayx = m.seg.ayx ?? null;
-  m.ayxcr = hasCat && hasPyd ? row.cr - row.catr - row.pydr : null;
+  m.ayxcr = isNum(row.ayx) ? row.ayx : null;   // as Results Snapshot: no cat deducted where none is disclosed (†)
   m.partial = !(hasCat && hasPyd);
+  m.full = row.qWithData >= row.inView;
   return m;
 }
 
@@ -92,7 +82,8 @@ export function renderUnderwriting(container, data, view, st, onState, self) {
   });
   const nm = (r) => r.name + (lag[r.t] ? ` (${lag[r.t]})` : "") + (r.m?.partial ? " †" : "");
   const withData = rows.filter((r) => r.m);
-  const peers = withData.filter((r) => r.t !== self);
+  // Medians: same companies as Results Snapshot (every quarter of the view filled; no older half-years).
+  const peers = withData.filter((r) => r.t !== self && !lag[r.t] && r.m.full);
   const vLab = viewLabel(view);
   const goTrend = (t) => { st.company = t; onState(true); };
 
@@ -106,7 +97,7 @@ export function renderUnderwriting(container, data, view, st, onState, self) {
     SORTS.forEach((x) => { const o = h("option", null, x.label); o.value = x.k; if (x.k === srt.k) o.selected = true; sel.append(o); });
     sel.addEventListener("change", () => { st.sort = sel.value; try { localStorage.setItem(SORT_KEY, sel.value); } catch {} onState(); });
     lab.append(sel); head.append(lab); card.append(head);
-    card.append(h("p", "viz-sub", "Each bar is the combined ratio split into accident-year loss ex-cat, cat losses, prior-year development (favorable PYD sits left of zero), expense ratio and other. Dot = combined ratio; solid line = 100%; dashed line = median combined ratio. The number on the right is the measure the chart is sorted by. † = cat or PYD not disclosed for every period in the view, so the loss is shown in one lighter segment. Click a company for its trend."));
+    card.append(h("p", "viz-sub", "Each bar is the combined ratio split into accident-year loss ex-cat, cat losses, prior-year development (favorable PYD sits left of zero), expense ratio and other. Dot = combined ratio; solid line = 100%; dashed line = median combined ratio. The number on the right is the measure the chart is sorted by. † = cat or PYD not disclosed for every period in the view, so the loss is shown in one lighter segment; where cat is not disclosed, AY ex-cat still includes it. Click a company for its trend."));
     const list = [...withData].sort((a, b) => {
       if ((b.t === self) - (a.t === self)) return (b.t === self) - (a.t === self);
       if (srt.k === "name") return a.name.localeCompare(b.name);
@@ -147,7 +138,7 @@ export function renderUnderwriting(container, data, view, st, onState, self) {
       legend(card, ["ayx", "ayc", "cat", "pyd", "er", "oth"].map((k) => ({ label: k === "ayc" ? "Loss where cat or PYD not disclosed (†)" : SEG[k].label, color: SEG[k].color, kind: "rect" })).concat([{ label: "Combined ratio", color: INK.primary, kind: "dot" }, { label: "Median", color: INK.secondary }]));
     } else card.append(h("p", "viz-empty", `No combined ratios for ${vLab}.`));
     const none = rows.filter((r) => !r.m).map((r) => r.name);
-    if (Object.keys(lag).length) card.append(h("p", "viz-note", "Half-year reporters show their latest half-year (in brackets) in Q1 and Q3 views."));
+    if (Object.keys(lag).length) card.append(h("p", "viz-note", "Half-year reporters show their latest half-year (in brackets) in Q1 and Q3 views; those figures are not in the medians."));
     if (none.length) card.append(h("p", "viz-note", `No data for ${vLab}: ${none.join(", ")}.`));
     container.append(card);
   }
@@ -249,7 +240,7 @@ export function renderUnderwriting(container, data, view, st, onState, self) {
       const v = { type: per, fy: p.fy, q: p.q };
       const rs = compute(data, v), row = rs.rows.find((r) => r.ticker === t), m = split(row, co, data, v);
       if (!m) return;
-      const med = median(rs.rows.filter((r) => r.ticker !== self && inCoh(r.ticker)).map((r) => r.cr));
+      const med = median(statValues(rs.rows.filter((r) => inCoh(r.ticker)), "cr", self));
       ser.push({ v, m, med, lab: per === "Annual" ? `FY${String(p.fy).slice(2)}` : `${p.q}Q${String(p.fy).slice(2)}` });
     });
     if (ser.length) {
