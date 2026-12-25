@@ -1,10 +1,10 @@
-// Returns tab: operating DuPont boxes, ROE build (DuPont) table, ROE decomposition bars, DuPont map, company trend.
+// Returns tab: operating DuPont shapes, ROE build (DuPont) table, ROE decomposition bars, DuPont map, company trend.
 // v5 components: underwriting, core investment, fund gains, non-P&C businesses, noncontrolling interests, corporate and other, tax;
 // then non-operating items to net income ROE. (The book value build is on the Capital tab: capital_structure.js.)
 import { showTip, hideTip, el, text, niceTicks, scale, legend } from "./charts.js";
 import { COHORTS } from "./reserves_summary.js";
 import { COMPANY_ROE_BASIS } from "./roe.js";
-import { renderDupontBoxes, renderDupontMap, CR_SHOCK } from "./dupont.js";
+import { renderDupontShapes, renderDupontMap, CR_SHOCK } from "./dupont.js";
 
 const isNum = (v) => typeof v === "number" && !isNaN(v);
 const INK = { primary: "#0b0b0b", secondary: "#52514e", muted: "#898781", grid: "#e1e0d9", axis: "#c3c2b7" };
@@ -70,10 +70,10 @@ export function renderCapital(container, cap, st, onState) {
   const peers = rows.filter((r) => r.t !== SELF && inMed(r));
   const medOroe = median(peers.map((r) => r.m.std_oroe));
 
-  // ---------- 1a. DuPont boxes ----------
+  // ---------- 1a. DuPont shapes ----------
   rows.forEach((r) => { r.m.cr_shock = isNum(r.m.op_lev) ? -CR_SHOCK * r.m.op_lev : null; });
   const dp = { rows, peers, nm, viewLab, st, onState, self: SELF, notes: COMPANY_NOTES };
-  renderDupontBoxes(container, dp);
+  renderDupontShapes(container, dp);
 
   // ---------- 1b. ROE build (DuPont) table ----------
   {

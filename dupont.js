@@ -1,5 +1,5 @@
-// Returns tab, DuPont views: (1) leverage boxes (width = leverage, height = margin or yield, area = ROE points) for one
-// or two companies against the median, and (2) the DuPont map (margin against leverage, with equal-return curves).
+// Returns tab, DuPont views: (1) every company as two rectangles (width = leverage, height = margin or yield,
+// area = ROE points), grouped by how much of the return comes from leverage, and (2) the DuPont map (margin against leverage, with equal-return curves).
 // Presentation only: every figure comes from capital.js, the same as the ROE build table.
 import { showTip, hideTip, el, text, niceTicks, scale, legend, quantile } from "./charts.js";
 import { COHORTS } from "./reserves_summary.js";
@@ -19,74 +19,102 @@ export const CR_SHOCK = 0.05;   // the combined ratio rise used in the sensitivi
 export const ENGINES = {
   uw: { label: "Underwriting", rate: "uw_margin", lev: "op_lev", roe: "c_uw", d: 1, color: "#2a78d6", rateName: "margin", title: "Underwriting: margin × leverage",
     x: "Underwriting leverage (annualized net premiums earned ÷ average common equity)", y: "Underwriting margin",
-    shock: (m) => [pts(-CR_SHOCK * m.op_lev), "Pre-tax ROE points if the combined ratio rises 5 points"] },
+    shock: (m) => [pts(-CR_SHOCK * m.op_lev), "ROE points lost if the combined ratio worsens by 5 points (before tax)"] },
   inv: { label: "Core investment", rate: "core_yield", lev: "core_lev", roe: "c_core", d: 2, color: "#1baf7a", rateName: "yield", title: "Core investment: yield × leverage",
     x: "Core investment leverage (average core invested assets ÷ average common equity)", y: "Core investment yield",
-    shock: (m) => [pts(-0.01 * m.core_lev), "Pre-tax ROE points if the yield falls 1 point"] },
+    shock: (m) => [pts(-0.01 * m.core_lev), "ROE points lost if the yield falls by 1 point (before tax)"] },
 };
 const has = (r, e) => isNum(r.m[e.rate]) && isNum(r.m[e.lev]) && isNum(r.m[e.roe]);
 // Same companies as the medians in the ROE build table, so the two always agree.
 const medOf = (peers, e) => ({ rate: median(peers.map((r) => r.m[e.rate])), lev: median(peers.map((r) => r.m[e.lev])) });
 
+// Leverage's share of a company's underwriting + core investment return. "On its own" is what margin and yield would earn at
+// 1.0x ($1 of premium and $1 of invested assets per $1 of equity); everything beyond the first dollar is credited to leverage.
+export function leverageSplit(m) {
+  if (!Object.values(ENGINES).every((e) => has({ m }, e))) return null;
+  const own = m.uw_margin + m.core_yield, total = m.c_uw + m.c_core, lev = total - own;
+  return { own, lev, total, share: total > 0 ? lev / total : null };
+}
+const shareTxt = (x) => x.share === null ? "n/m" : x.share > 1 ? "Over 100%" : pct(x.share, 0);
+const GROUPS = [
+  { l: "Mostly leverage: over half of the return", q: (x) => x.share !== null && x.share > 0.5 },
+  { l: "A mix: 20% to 50% from leverage", q: (x) => x.share !== null && x.share <= 0.5 && x.share >= 0.2 },
+  { l: "Mostly margin: under 20% from leverage", q: (x) => x.share !== null && x.share < 0.2 },
+  { l: "Loss on underwriting and investment combined: share not meaningful (n/m)", q: (x) => x.share === null },
+];
+const LOSS = "#b3261e";
+
 // ctx: { rows, peers, nm, viewLab, st, onState, self }
-export function renderDupontBoxes(container, ctx) {
-  const { rows, peers, nm, viewLab, st, onState, self } = ctx, NONE = "-";
-  const card = h("div", "viz-card"); card.id = "dupontBoxes";
-  card.append(h("h3", null, `DuPont view: how leverage builds return · ${viewLab}`),
-    h("p", "viz-sub", "DuPont analysis splits return on equity (ROE) into what a company earns on each dollar of business (margin or yield) and how much business it carries per dollar of equity (leverage). In each box, width = leverage, height = margin or yield, and area = points of ROE. A wide, short box earns its return through leverage; a tall, narrow one through margin."));
-  const list = rows.filter((r) => has(r, ENGINES.uw) || has(r, ENGINES.inv)).sort((a, b) => (b.t === self) - (a.t === self) || nm(a.t).localeCompare(nm(b.t)));
-  if (!list.length) { card.append(h("p", "viz-empty", "No companies with DuPont data for this period.")); container.append(card); return; }
-  const inList = (t) => list.some((r) => r.t === t);
-  const first = (prefs, not) => prefs.find((t) => t !== not && inList(t)) || list.find((r) => r.t !== not)?.t;
-  const a = inList(st.dpA) ? st.dpA : first([self, "TRV"]);
-  // Opens on Ascot against the median alone; until Ascot has data, on two companies with contrasting models.
-  const b = st.dpB === NONE ? null : inList(st.dpB) ? st.dpB : a === self ? null : first(["KNSL"], a);
-  ctx.picked = [a, b].filter(Boolean);   // the map outlines these
-  const bar = h("div", "trend-head dp-bar");
-  const pick = (label, cur, key, none) => { const lab = h("label", null, label), s = h("select"); lab.append(s);
-    if (none) { const o = h("option", null, "Median only"); o.value = NONE; if (!cur) o.selected = true; s.append(o); }
-    list.forEach((r) => { const o = h("option", null, `${nm(r.t)} (${r.t})`); o.value = r.t; if (r.t === cur) o.selected = true; s.append(o); });
-    s.addEventListener("change", () => { st[key] = s.value; onState(); }); bar.append(lab); };
-  pick("Company ", a, "dpA"); pick("Compare with ", b, "dpB", true); card.append(bar);
+export function renderDupontShapes(container, ctx) {
+  const { rows, peers, nm, viewLab, st, onState, self } = ctx, E = Object.values(ENGINES);
+  const card = h("div", "viz-card"); card.id = "dupontShapes";
+  card.append(h("h3", null, `DuPont view: margin and leverage · ${viewLab}`),
+    h("p", "viz-sub", "Each company is two rectangles: width = leverage (dollars of premium or investments per $1 of equity), height = margin or yield, area = points of return on equity (ROE). A tall, narrow shape earns its return through margin; a long, flat one through leverage. The percentage is the share of the return that comes from leverage. Click a company to enlarge it."));
+  const list = rows.map((r) => ({ r, x: leverageSplit(r.m) })).filter((d) => d.x).sort((a, b) => (b.x.share ?? -9) - (a.x.share ?? -9) || b.x.total - a.x.total);
+  if (!list.length) { card.append(h("p", "viz-empty", "No companies with both underwriting and investment data for this period.")); container.append(card); return; }
+  const find = (t) => list.find((d) => d.r.t === t), cur = find(st.dpA) || find(self) || find("TRV") || list[0];
+  ctx.picked = [cur.r.t];   // the map outlines it
+  legend(card, [{ label: "Underwriting", color: ENGINES.uw.color, kind: "rect" }, { label: "Core investment", color: ENGINES.inv.color, kind: "rect" }, { label: "Lighter = beyond the first $1 (leverage)", color: "#89878166", kind: "rect" }, ...(list.some((d) => E.some((e) => d.r.m[e.rate] < 0)) ? [{ label: "Loss", color: LOSS, kind: "rect" }] : [])]);
 
-  const medN = Math.max(...Object.values(ENGINES).map((e) => peers.filter((r) => has(r, e)).length));
-  const key = h("div", "viz-legend");
-  [["dp-key", "Company: underwriting", ENGINES.uw.color], ["dp-key", "Company: core investment", ENGINES.inv.color], ["dp-key med", `Median of ${medN} companies (median margin or yield × median leverage)`]].forEach(([c, l, col]) => {
-    const s = h("span", "viz-legend-item"), k = h("span", c); if (col) { k.style.borderColor = col; k.style.background = col + "47"; } s.append(k, h("span", null, l)); key.append(s); });
-  card.append(key);
-
-  const picks = [...new Set([a, b].filter(Boolean))].map((t) => list.find((r) => r.t === t));
-  const W = Math.max(container.clientWidth || 1100, 760) - 40, half = W / 2, lane = 176, top = 26, plotH = 118, rowH = plotH + 48, H = top + picks.length * rowH;
-  const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "DuPont boxes: width is leverage, height is margin or yield, area is points of return on equity" });
-  Object.values(ENGINES).forEach((e, ei) => {
-    const L = ei * half + 4, med = medOf(peers, e), ok = picks.filter((r) => has(r, e)), hasMed = isNum(med.rate) && isNum(med.lev);
-    text(svg, L, 14, e.title, { fill: INK.primary, "font-size": 13, "font-weight": 700 });
-    if (!ok.length) { text(svg, L, top + 50, "Not available for this period."); return; }
-    // One scale for both companies and the median, so the areas compare.
-    const rates = [...ok.map((r) => r.m[e.rate]), ...(hasMed ? [med.rate] : [])], levs = [...ok.map((r) => r.m[e.lev]), ...(hasMed ? [med.lev] : [])];
-    const hi = Math.max(0, ...rates), lo = Math.min(0, ...rates), sy = plotH / (hi - lo || 1), sx = (half - lane - 24) / Math.max(...levs);
-    picks.forEach((r, i) => {
-      const y0 = top + i * rowH + 26 + hi * sy, m = r.m;
-      text(svg, L, top + i * rowH + 14, nm(r.t), { fill: INK.primary, "font-weight": 700 });
-      if (!has(r, e)) { text(svg, L, y0 - 10, "Not available for this period."); return; }
-      const g = el("g", { class: "dp-box" }, svg), box = (rate, lev, at) => el("rect", { x: L, y: rate < 0 ? y0 : y0 - rate * sy, width: Math.max(1, lev * sx), height: Math.max(1, Math.abs(rate) * sy), ...at }, g);
-      box(m[e.rate], m[e.lev], { fill: e.color, "fill-opacity": 0.28, stroke: e.color, "stroke-width": 1.5 });
-      if (hasMed) box(med.rate, med.lev, { fill: "none", stroke: INK.secondary, "stroke-width": 1.5, "stroke-dasharray": "5 4" });
-      el("line", { x1: L, x2: L + half - lane - 24, y1: y0, y2: y0, stroke: INK.muted }, g);
-      const lx = L + half - lane - 8, ly = top + i * rowH + 26 + plotH / 2 - 22;
-      el("rect", { x: lx, y: ly - 9, width: 12, height: 10, fill: e.color, "fill-opacity": 0.28, stroke: e.color, "stroke-width": 1.5 }, g);
-      text(g, lx + 19, ly, `${pts(m[e.roe])} ROE points`, { fill: INK.primary, "font-size": 13, "font-weight": 700, class: "num" });
-      text(g, lx + 19, ly + 16, `${pct(m[e.rate], e.d)} × ${x2(m[e.lev])}`, { class: "num" });
-      if (hasMed) {
-        el("rect", { x: lx, y: ly + 31, width: 12, height: 10, fill: "none", stroke: INK.secondary, "stroke-width": 1.5, "stroke-dasharray": "3 2" }, g);
-        text(g, lx + 19, ly + 40, `Median: ${pts(med.rate * med.lev)}`, { fill: INK.primary, class: "num" });
-        text(g, lx + 19, ly + 56, `${pct(med.rate, e.d)} × ${x2(med.lev)}`, { class: "num" });
-      }
-      g.addEventListener("pointermove", (ev) => showTip(ev, tipRows(r, e, med), `${nm(r.t)} · ${e.label}`));
-      g.addEventListener("pointerleave", hideTip);
-    });
+  // One scale for every company in the view. A margin far outside the rest is cut off and named in the note.
+  const rates = list.flatMap((d) => E.map((e) => d.r.m[e.rate])), uw = list.map((d) => d.r.m.uw_margin), q1 = quantile(uw, 0.25), q3 = quantile(uw, 0.75), cap = 3 * (q3 - q1);
+  const hi = Math.max(0.05, Math.min(Math.max(...rates), Math.max(q3 + cap, 0.1))), lo = Math.min(0, Math.max(Math.min(...rates), Math.min(q1 - cap, -0.05)));
+  const cut = (v) => Math.max(lo, Math.min(hi, v)), maxLev = Math.max(...list.map((d) => d.r.m.op_lev + d.r.m.core_lev));
+  const shape = (g, m, x, y0, u, hh, gap) => E.map((e) => {
+    const l = m[e.lev], v = m[e.rate], H = Math.max(1, Math.abs(cut(v)) * hh), y = v < 0 ? y0 : y0 - H, fill = v < 0 ? LOSS : e.color, a = x;
+    el("rect", { x: a, y, width: Math.max(1, Math.min(1, l) * u), height: H, fill }, g);
+    if (l > 1) el("rect", { x: a + u, y, width: (l - 1) * u, height: H, fill, "fill-opacity": 0.4 }, g);
+    x += l * u + gap; return { x: a, w: l * u, top: v < 0 ? y0 : y, bot: v < 0 ? y + H : y0 };
   });
-  card.append(svg, h("p", "viz-note", "The boxes cover underwriting and core investment only. Fund gains, non-P&C businesses, noncontrolling interests, corporate and other, and tax are in the build table below, so the two boxes do not add up to operating ROE. The median box multiplies two separate medians, so its area can differ slightly from the median ROE points in the table. A box below the line is a loss."));
+  const W = Math.max(container.clientWidth || 1100, 760) - 40;
+
+  // selected company, enlarged
+  {
+    const { r, x: sp } = cur, m = r.m, side = 300, L = 52, gap = 66, u = (W - side - L - gap - 20) / maxLev, hh = 150 / (hi - lo), y0 = 62 + hi * hh, base = y0 - lo * hh, H = base + 52;
+    const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${nm(r.t)}: ${pts(sp.total)} ROE points, ${shareTxt(sp)} from leverage` });
+    text(svg, 0, 18, nm(r.t), { fill: INK.primary, "font-size": 16, "font-weight": 700 });
+    const B = shape(svg, m, L, y0, u, hh, gap);
+    E.forEach((e, i) => { const b = B[i], mid = b.x + b.w / 2, yb = base + 14;
+      text(svg, b.x - 6, (b.top + b.bot) / 2 + 4, pct(m[e.rate], 1), { "text-anchor": "end", class: "num" });
+      text(svg, mid, b.top - 8, `${pts(m[e.roe])} points`, { "text-anchor": "middle", fill: INK.primary, "font-size": 13, "font-weight": 700, class: "num" });
+      el("line", { x1: b.x, x2: b.x + b.w, y1: yb, y2: yb, stroke: INK.muted }, svg); [b.x, b.x + b.w].forEach((q) => el("line", { x1: q, x2: q, y1: yb - 4, y2: yb + 4, stroke: INK.muted }, svg));
+      text(svg, Math.max(mid, L + 32), yb + 20, `$${m[e.lev].toFixed(2)} of ${i ? "investments" : "premium"}`, { "text-anchor": "middle", class: "num" });
+    });
+    el("line", { x1: L, x2: B[1].x + B[1].w, y1: y0, y2: y0, stroke: INK.muted }, svg);
+    const X = W - side + 20, R = W - 4; let y = 48;
+    text(svg, X, 18, "Where the return comes from", { fill: INK.primary, "font-weight": 700 }); text(svg, R, 18, "ROE points", { "text-anchor": "end", fill: INK.muted, "font-size": 11 });
+    [["Underwriting margin", m.uw_margin], ["Underwriting leverage", m.c_uw - m.uw_margin], ["Core investment yield", m.core_yield], ["Core investment leverage", m.c_core - m.core_yield]].forEach(([l, v]) => { text(svg, X, y, l); text(svg, R, y, pts(v), { "text-anchor": "end", class: "num", fill: INK.primary }); y += 21; });
+    el("line", { x1: X, x2: R, y1: y - 13, y2: y - 13, stroke: INK.axis }, svg); y += 5;
+    text(svg, X, y, "Total", { fill: INK.primary, "font-weight": 700 }); text(svg, R, y, pts(sp.total), { "text-anchor": "end", class: "num", fill: INK.primary, "font-weight": 700 });
+    text(svg, X, y + 24, "Share from leverage", { fill: INK.primary, "font-weight": 700 }); text(svg, R, y + 24, shareTxt(sp), { "text-anchor": "end", class: "num", fill: INK.primary, "font-size": 15, "font-weight": 700 });
+    card.append(svg);
+  }
+
+  // every company, grouped by leverage's share
+  const cols = Math.max(5, Math.floor(W / 148)), tw = W / cols, u = (tw - 18) / maxLev, hh = 62 / Math.max(hi, 0.1);
+  let y = 0; const svg = el("svg", { width: W, role: "group", "aria-label": "All companies on one scale, grouped by the share of return from leverage" });
+  GROUPS.forEach((G) => {
+    const L = list.filter((d) => G.q(d.x)); if (!L.length) return;
+    const up = Math.max(...L.flatMap((d) => E.map((e) => Math.max(0, cut(d.r.m[e.rate]))))) * hh + 10, dn = Math.max(...L.flatMap((d) => E.map((e) => Math.max(0, -cut(d.r.m[e.rate]))))) * hh, rh = up + dn + 34;
+    el("line", { x1: 0, x2: W, y1: y + 6, y2: y + 6, stroke: INK.grid }, svg); text(svg, 0, y + 25, G.l, { fill: INK.primary, "font-weight": 700 }); y += 32;
+    L.forEach((d, i) => {
+      const { r } = d, x = (i % cols) * tw, yy = y + Math.floor(i / cols) * rh, b = yy + up, on = d === cur, me = r.t === self;
+      const g = el("g", { class: "viz-hit", tabindex: 0, role: "button", "aria-pressed": on, "aria-label": `${nm(r.t)}: ${pts(d.x.total)} ROE points, ${shareTxt(d.x)} from leverage` }, svg); g.style.cursor = "pointer";
+      el("rect", { x, y: yy, width: tw - 4, height: rh - 3, fill: me ? "#e8f3fc" : "transparent", stroke: on ? INK.primary : "transparent", "stroke-width": 1.2 }, g);
+      shape(g, r.m, x + 5, b, u, hh, 4); el("line", { x1: x + 5, x2: x + tw - 9, y1: b, y2: b, stroke: INK.axis }, g);
+      text(g, x + 5, b + dn + 20, r.t, { fill: INK.primary, "font-weight": 700 }); text(g, x + tw - 9, b + dn + 20, shareTxt(d.x), { "text-anchor": "end", class: "num" });
+      const go = () => { hideTip(); st.dpA = r.t; onState(); };
+      g.addEventListener("pointermove", (ev) => showTip(ev, [{ value: shareTxt(d.x), label: "Share of return from leverage" }, { value: pts(d.x.total), label: "ROE points, underwriting + core investment" },
+        ...E.map((e) => ({ value: `${pct(r.m[e.rate], e.d)} × ${x2(r.m[e.lev])}`, label: `${e.label}: ${e.rateName} × leverage = ${pts(r.m[e.roe])}`, color: e.color })), ...(isNum(r.m.std_oroe) ? [{ value: pct(r.m.std_oroe), label: "Operating ROE, all sources" }] : [])], nm(r.t)));
+      g.addEventListener("pointerleave", hideTip); g.addEventListener("click", go);
+      g.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); go(); } });
+    });
+    y += Math.ceil(L.length / cols) * rh + 4;
+  });
+  svg.setAttribute("height", y); svg.setAttribute("viewBox", `0 0 ${W} ${y}`); card.append(svg);
+  const off = list.filter((d) => E.some((e) => cut(d.r.m[e.rate]) !== d.r.m[e.rate])), miss = rows.filter((r) => !leverageSplit(r.m));
+  card.append(h("p", "viz-note", "Share from leverage: margin and yield are what the company would earn at 1.0x, meaning $1 of premium and $1 of investments per $1 of equity. Everything beyond the first dollar is credited to leverage. Below 1.0x, underwriting leverage reduces the return, so a share can be negative. The 20% and 50% cut-offs are ours."),
+    h("p", "viz-note", "The shapes cover underwriting and core investment, before fund gains, non-P&C businesses, noncontrolling interests, corporate costs and tax, so the total is higher or lower than operating ROE. The full build is in the table below." + (off.length ? ` Height cut off, far outside the rest: ${off.map((d) => nm(d.r.t)).join(", ")}.` : "") + (miss.length ? ` Not shown, data incomplete: ${miss.map((r) => nm(r.t)).join(", ")}.` : "")));
   container.append(card);
 }
 
@@ -100,7 +128,7 @@ export function renderDupontMap(container, ctx) {
   const { rows, peers, nm, viewLab, st, onState, self, notes } = ctx;
   const ek = st.dpMap === "inv" ? "inv" : "uw", e = ENGINES[ek], card = h("div", "viz-card"); card.id = "dupontMap";
   card.append(h("h3", null, `DuPont map: same return, different models · ${viewLab}`),
-    h("p", "viz-sub", `Each marker is a company: further right = more leverage, higher = better ${e.rateName}. Every point on a curve earns the same ROE points, so companies on one curve reach the same return with different mixes. Dashed lines are the medians. Click a company to load it into the boxes at the top.`));
+    h("p", "viz-sub", `Each marker is a company: further right = more leverage, higher = better ${e.rateName}. Every point on a curve earns the same ROE points, so companies on one curve reach the same return with different mixes. Dashed lines are the medians. Click a company to enlarge it at the top of the tab.`));
   const tg = h("div", "toggle dp-toggle"); Object.entries(ENGINES).forEach(([k, x]) => { const b = h("button", k === ek ? "on" : "", x.label); b.type = "button"; b.setAttribute("aria-pressed", k === ek); b.addEventListener("click", () => { st.dpMap = k; onState(); }); tg.append(b); });
   card.append(tg);
   const P = rows.filter((r) => has(r, e)).map((r) => ({ ...r, X: r.m[e.lev], Y: r.m[e.rate] }));
@@ -150,7 +178,7 @@ export function renderDupontMap(container, ctx) {
   const near = (ev) => { const b = svg.getBoundingClientRect(), px = (ev.clientX - b.left) * (W / b.width), py = (ev.clientY - b.top) * (H / b.height); let best = null, bd = 22; P.forEach((p) => { const d = Math.hypot(p.cx - px, p.cy - py); if (d < bd) { bd = d; best = p; } }); return best; };
   hit.addEventListener("pointermove", (ev) => { const p = near(ev); hit.style.cursor = p ? "pointer" : ""; if (!p) return hideTip(); showTip(ev, [...tipRows(p, e, med), ...(notes[p.t] ? [{ value: "", label: notes[p.t] }] : [])], nm(p.t)); });
   hit.addEventListener("pointerleave", hideTip);
-  hit.addEventListener("click", (ev) => { const p = near(ev); if (!p) return; hideTip(); if (st.dpB === p.t) st.dpB = undefined; st.dpA = p.t; onState(); setTimeout(() => document.getElementById("dupontBoxes")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); });
+  hit.addEventListener("click", (ev) => { const p = near(ev); if (!p) return; hideTip(); st.dpA = p.t; onState(); setTimeout(() => document.getElementById("dupontShapes")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); });
   card.append(svg);
   legend(card, [...COHORTS.map((c) => ({ label: c.label, color: COHORT_COLOR[c.key], kind: "dp-" + COHORT_SHAPE[c.key] })), { label: "Ascot", color: SELF_COLOR, kind: "dot" }, { label: `Medians (${peers.filter((r) => has(r, e)).length} companies)`, color: INK.secondary }]);
   const off = P.filter((p) => p.off);

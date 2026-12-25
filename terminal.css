@@ -177,4 +177,4 @@ html.term[data-tab="charts"] :is(span,i)[style*="rgb(237, 161, 0)"] { background
 html.term #login { background:#000; } html.term #loginForm { background:var(--tp); border:1px solid var(--line); box-shadow:none; }
 html.term #loginForm .brand-team { font-family:inherit; color:var(--tw); font-size:22px; } html.term #loginForm .brand-title { color:#ffa028; }
 html.term #loginForm label { color:#ffa028; font-size:12px; } html.term #loginForm input { padding:8px !important; }
-html.term .dp-key.med { border-color:#c9c9c4; } html.term .dp-bar label { color:#ffa028; }
+html.term #dupontShapes .viz-key[style*="179, 38, 30"] { background:#ff5449 !important; }
