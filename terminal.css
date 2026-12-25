@@ -178,3 +178,4 @@ html.term #login { background:#000; } html.term #loginForm { background:var(--tp
 html.term #loginForm .brand-team { font-family:inherit; color:var(--tw); font-size:22px; } html.term #loginForm .brand-title { color:#ffa028; }
 html.term #loginForm label { color:#ffa028; font-size:12px; } html.term #loginForm input { padding:8px !important; }
 html.term #dupontShapes .viz-key[style*="179, 38, 30"] { background:#ff5449 !important; }
+html.term #dupontShapes g.viz-hit:hover .dp-tile, html.term #dupontShapes g.viz-hit:focus-visible .dp-tile { stroke:#ffa028; stroke-width:1.5; }

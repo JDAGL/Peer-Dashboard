@@ -49,7 +49,7 @@ export function renderDupontShapes(container, ctx) {
   const { rows, peers, nm, viewLab, st, onState, self } = ctx, E = Object.values(ENGINES);
   const card = h("div", "viz-card"); card.id = "dupontShapes";
   card.append(h("h3", null, `DuPont view: margin and leverage · ${viewLab}`),
-    h("p", "viz-sub", "Each company is two rectangles: width = leverage (dollars of premium or investments per $1 of equity), height = margin or yield, area = points of return on equity (ROE). A tall, narrow shape earns its return through margin; a long, flat one through leverage. The percentage is the share of the return that comes from leverage. Click a company to enlarge it."));
+    h("p", "viz-sub", "Each company is two rectangles: width = leverage (dollars of premium or investments per $1 of equity), height = margin or yield, area = points of return on equity (ROE). A tall, narrow shape earns its return through margin; a long, flat one through leverage. Under each shape: underwriting leverage, then investment leverage. The percentage is the share of the return that comes from leverage."));
   const list = rows.map((r) => ({ r, x: leverageSplit(r.m) })).filter((d) => d.x).sort((a, b) => (b.x.share ?? -9) - (a.x.share ?? -9) || b.x.total - a.x.total);
   if (!list.length) { card.append(h("p", "viz-empty", "No companies with both underwriting and investment data for this period.")); container.append(card); return; }
   const find = (t) => list.find((d) => d.r.t === t), cur = find(st.dpA) || find(self) || find("TRV") || list[0];
@@ -68,9 +68,13 @@ export function renderDupontShapes(container, ctx) {
   });
   const W = Math.max(container.clientWidth || 1100, 760) - 40;
 
-  // selected company, enlarged
+  // selected company, enlarged: chosen from the list, or by clicking a shape below or a marker on the map
   {
-    const { r, x: sp } = cur, m = r.m, side = 300, L = 52, gap = 66, u = (W - side - L - gap - 20) / maxLev, hh = 150 / (hi - lo), y0 = 62 + hi * hh, base = y0 - lo * hh, H = base + 52;
+    const bar = h("div", "trend-head dp-pick"), lab = h("label", null, "Company "), sel = h("select"); sel.id = "dpCompany";
+    [...list].sort((a, b) => (b.r.t === self) - (a.r.t === self) || nm(a.r.t).localeCompare(nm(b.r.t))).forEach((d) => { const o = h("option", null, `${nm(d.r.t)} (${d.r.t})`); o.value = d.r.t; if (d === cur) o.selected = true; sel.append(o); });
+    sel.addEventListener("change", () => { st.dpA = sel.value; onState(); document.getElementById("dpCompany")?.focus({ preventScroll: true }); });
+    lab.append(sel); bar.append(lab, h("span", "viz-sub", "or click any company below")); card.append(bar);
+    const { r, x: sp } = cur, m = r.m, side = 300, L = 52, gap = 66, u = (W - side - L - gap - 20) / maxLev, hh = 150 / (hi - lo), y0 = 62 + hi * hh, base = y0 - lo * hh, H = base + 68;
     const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${nm(r.t)}: ${pts(sp.total)} ROE points, ${shareTxt(sp)} from leverage` });
     text(svg, 0, 18, nm(r.t), { fill: INK.primary, "font-size": 16, "font-weight": 700 });
     const B = shape(svg, m, L, y0, u, hh, gap);
@@ -78,12 +82,13 @@ export function renderDupontShapes(container, ctx) {
       text(svg, b.x - 6, (b.top + b.bot) / 2 + 4, pct(m[e.rate], 1), { "text-anchor": "end", class: "num" });
       text(svg, mid, b.top - 8, `${pts(m[e.roe])} points`, { "text-anchor": "middle", fill: INK.primary, "font-size": 13, "font-weight": 700, class: "num" });
       el("line", { x1: b.x, x2: b.x + b.w, y1: yb, y2: yb, stroke: INK.muted }, svg); [b.x, b.x + b.w].forEach((q) => el("line", { x1: q, x2: q, y1: yb - 4, y2: yb + 4, stroke: INK.muted }, svg));
-      text(svg, Math.max(mid, L + 32), yb + 20, `$${m[e.lev].toFixed(2)} of ${i ? "investments" : "premium"}`, { "text-anchor": "middle", class: "num" });
+      text(svg, Math.max(mid, L + 40), yb + 20, `${x2(m[e.lev])} leverage`, { "text-anchor": "middle", fill: INK.primary, "font-size": 13, "font-weight": 700, class: "num" });
+      text(svg, Math.max(mid, L + 40), yb + 37, `$${m[e.lev].toFixed(2)} of ${i ? "investments per $1 of equity" : "premium"}`, { "text-anchor": "middle", class: "num" });
     });
     el("line", { x1: L, x2: B[1].x + B[1].w, y1: y0, y2: y0, stroke: INK.muted }, svg);
     const X = W - side + 20, R = W - 4; let y = 48;
     text(svg, X, 18, "Where the return comes from", { fill: INK.primary, "font-weight": 700 }); text(svg, R, 18, "ROE points", { "text-anchor": "end", fill: INK.muted, "font-size": 11 });
-    [["Underwriting margin", m.uw_margin], ["Underwriting leverage", m.c_uw - m.uw_margin], ["Core investment yield", m.core_yield], ["Core investment leverage", m.c_core - m.core_yield]].forEach(([l, v]) => { text(svg, X, y, l); text(svg, R, y, pts(v), { "text-anchor": "end", class: "num", fill: INK.primary }); y += 21; });
+    [["Underwriting margin", m.uw_margin], [`Underwriting leverage (${x2(m.op_lev)})`, m.c_uw - m.uw_margin], ["Core investment yield", m.core_yield], [`Core investment leverage (${x2(m.core_lev)})`, m.c_core - m.core_yield]].forEach(([l, v]) => { text(svg, X, y, l); text(svg, R, y, pts(v), { "text-anchor": "end", class: "num", fill: INK.primary }); y += 21; });
     el("line", { x1: X, x2: R, y1: y - 13, y2: y - 13, stroke: INK.axis }, svg); y += 5;
     text(svg, X, y, "Total", { fill: INK.primary, "font-weight": 700 }); text(svg, R, y, pts(sp.total), { "text-anchor": "end", class: "num", fill: INK.primary, "font-weight": 700 });
     text(svg, X, y + 24, "Share from leverage", { fill: INK.primary, "font-weight": 700 }); text(svg, R, y + 24, shareTxt(sp), { "text-anchor": "end", class: "num", fill: INK.primary, "font-size": 15, "font-weight": 700 });
@@ -95,14 +100,15 @@ export function renderDupontShapes(container, ctx) {
   let y = 0; const svg = el("svg", { width: W, role: "group", "aria-label": "All companies on one scale, grouped by the share of return from leverage" });
   GROUPS.forEach((G) => {
     const L = list.filter((d) => G.q(d.x)); if (!L.length) return;
-    const up = Math.max(...L.flatMap((d) => E.map((e) => Math.max(0, cut(d.r.m[e.rate]))))) * hh + 10, dn = Math.max(...L.flatMap((d) => E.map((e) => Math.max(0, -cut(d.r.m[e.rate]))))) * hh, rh = up + dn + 34;
+    const up = Math.max(...L.flatMap((d) => E.map((e) => Math.max(0, cut(d.r.m[e.rate]))))) * hh + 10, dn = Math.max(...L.flatMap((d) => E.map((e) => Math.max(0, -cut(d.r.m[e.rate]))))) * hh, rh = up + dn + 49;
     el("line", { x1: 0, x2: W, y1: y + 6, y2: y + 6, stroke: INK.grid }, svg); text(svg, 0, y + 25, G.l, { fill: INK.primary, "font-weight": 700 }); y += 32;
     L.forEach((d, i) => {
       const { r } = d, x = (i % cols) * tw, yy = y + Math.floor(i / cols) * rh, b = yy + up, on = d === cur, me = r.t === self;
       const g = el("g", { class: "viz-hit", tabindex: 0, role: "button", "aria-pressed": on, "aria-label": `${nm(r.t)}: ${pts(d.x.total)} ROE points, ${shareTxt(d.x)} from leverage` }, svg); g.style.cursor = "pointer";
-      el("rect", { x, y: yy, width: tw - 4, height: rh - 3, fill: me ? "#e8f3fc" : "transparent", stroke: on ? INK.primary : "transparent", "stroke-width": 1.2 }, g);
-      shape(g, r.m, x + 5, b, u, hh, 4); el("line", { x1: x + 5, x2: x + tw - 9, y1: b, y2: b, stroke: INK.axis }, g);
-      text(g, x + 5, b + dn + 20, r.t, { fill: INK.primary, "font-weight": 700 }); text(g, x + tw - 9, b + dn + 20, shareTxt(d.x), { "text-anchor": "end", class: "num" });
+      el("rect", { x, y: yy, width: tw - 4, height: rh - 3, class: "dp-tile", fill: me ? "#e8f3fc" : "transparent", stroke: on ? INK.primary : "transparent", "stroke-width": 1.2 }, g);
+      const B = shape(g, r.m, x + 5, b, u, hh, 4); el("line", { x1: x + 5, x2: x + tw - 9, y1: b, y2: b, stroke: INK.axis }, g);
+      text(g, x + 5, b + dn + 14, x2(r.m.op_lev), { class: "num", "font-size": 11 }); text(g, Math.max(B[1].x, x + 43), b + dn + 14, x2(r.m.core_lev), { class: "num", "font-size": 11 });
+      text(g, x + 5, b + dn + 33, r.t, { fill: INK.primary, "font-weight": 700 }); text(g, x + tw - 9, b + dn + 33, shareTxt(d.x), { "text-anchor": "end", class: "num" });
       const go = () => { hideTip(); st.dpA = r.t; onState(); };
       g.addEventListener("pointermove", (ev) => showTip(ev, [{ value: shareTxt(d.x), label: "Share of return from leverage" }, { value: pts(d.x.total), label: "ROE points, underwriting + core investment" },
         ...E.map((e) => ({ value: `${pct(r.m[e.rate], e.d)} × ${x2(r.m[e.lev])}`, label: `${e.label}: ${e.rateName} × leverage = ${pts(r.m[e.roe])}`, color: e.color })), ...(isNum(r.m.std_oroe) ? [{ value: pct(r.m.std_oroe), label: "Operating ROE, all sources" }] : [])], nm(r.t)));
