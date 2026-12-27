@@ -90,7 +90,7 @@ export function renderSummary(container, m, tickers, st, ctx) {
 
   // ---- notable this quarter ----
   const note = h("div", "viz-card");
-  note.append(h("h3", null, `What happened in ${qLabel(asOf.fy, asOf.q)}`), h("p", "viz-sub", "Largest moves (|PYD| ≥ 0.5% of opening reserves or ≥ $100m) and reserve transactions, generated from the data. Quotes are verbatim from the cited filing."));
+  note.append(h("h3", null, `Largest movements in ${qLabel(asOf.fy, asOf.q)}`), h("p", "viz-sub", "Largest moves (|PYD| ≥ 0.5% of opening reserves or ≥ $100m) and reserve transactions, generated from the data. Quotes are verbatim from the cited filing."));
   const items = [];
   qCells.forEach(({ t, c }) => { if ((isNum(c.pct) && Math.abs(c.pct) >= 0.005) || Math.abs(c.pydB) >= 100) items.push({ t, c, score: Math.abs(c.pct || 0) + Math.abs(c.pydB) / 1e5 }); });
   tickers.forEach((t) => { if (items.some((i) => i.t === t)) return; const ev = m.dev(t, asOf.fy, asOf.q).find((r) => r.tag === "Loss portfolio transfer or adverse development cover" || r.tag === "Acquisition"); const c = m.cell(t, asOf.fy, asOf.q); if (ev && c) items.push({ t, c, ev, score: 0 }); });
@@ -114,7 +114,7 @@ export function renderSummary(container, m, tickers, st, ctx) {
 
   // ---- long-tail vs short-tail trend ----
   const tr = h("div", "viz-card");
-  tr.append(h("h3", null, "Where development came from, by quarter"), h("p", "viz-sub", `${cohortLabel} · headline-basis components summed by tail ($m). Bars above zero = adverse, below = favorable; the line is the net. Q4 is seasonally heavy; half-year reporters appear in Q2 and Q4.`));
+  tr.append(h("h3", null, "Development by source and quarter"), h("p", "viz-sub", `${cohortLabel} · headline-basis components summed by tail ($m). Bars above zero = adverse, below = favorable; the line is the net. Q4 is seasonally heavy; half-year reporters appear in Q2 and Q4.`));
   const series = periods.map((p) => ({ p, ...tailSums(m, tickers, p) }));
   {
     const W = Math.max(tr.clientWidth || 1000, 700) - 40, H = 300, L = 70, R = 20, T = 14, B = 30;

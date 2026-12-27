@@ -187,7 +187,7 @@ function drill(container, m, pick) {
 // ---------- 3. peer development by line category ----------
 function byLine(container, m, fy, q) {
   const card = h("div", "viz-card");
-  card.append(h("h3", null, `Where development came from · ${qLabel(fy, q)}, all companies`),
+  card.append(h("h3", null, `Development by source · ${qLabel(fy, q)}, all companies`),
     h("p", "viz-sub", "Headline-basis components summed by line category ($m). Favorable to the left, adverse to the right; counts show how many companies booked each direction."));
   const agg = {};
   m.tickers.forEach((t) => m.dev(t, fy, q).forEach((r) => {

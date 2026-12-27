@@ -170,7 +170,7 @@ export function renderCapital(container, cap, st, onState) {
   // ---------- 2. where ROE comes from ----------
   {
     const card = h("div", "viz-card");
-    card.append(h("h3", null, `Where operating ROE comes from · ${viewLab}`),
+    card.append(h("h3", null, `Operating ROE by source · ${viewLab}`),
       h("p", "viz-sub", "Operating ROE on average common equity (the same figure as on Results Snapshot), split into underwriting (margin × underwriting leverage), core investment (yield × investment leverage), fund gains, non-P&C businesses, noncontrolling interests, corporate and other, and tax. The dot is operating ROE; a hollow ring means only the pre-tax sum is available."));
     const list = [...rows].sort((a, b) => (b.t === SELF) - (a.t === SELF) || ((isNum(b.m.std_oroe) ? b.m.std_oroe : b.m.pretax ?? -9) - (isNum(a.m.std_oroe) ? a.m.std_oroe : a.m.pretax ?? -9)));
     const W = Math.max(card.clientWidth || 1100, 760) - 40, rowH = 26, left = 230, right = 90, top = 22, H = top + list.length * rowH + 28;
