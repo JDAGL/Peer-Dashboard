@@ -70,7 +70,7 @@ export function runCommand(raw, api) { // returns the message to show
   const c = raw.trim().toUpperCase(); if (!c) return "";
   if (c === "HELP" || c === "?") return `Tickers (CB) · ${Object.keys(METRIC_CMD).filter((k) => k !== "GROWTH").join(" ")} · Q YTD TTM FY · 1–${api.tabs().length} for tabs · LIGHT`;
   if (c === "LIGHT") { api.light(); return ""; }
-  if (/^\d$/.test(c)) return api.tabs()[c - 1] ? api.showTab(+c - 1) : `No tab ${c}`;
+  if (/^\d{1,2}$/.test(c)) return api.tabs()[c - 1] ? api.showTab(+c - 1) : `No tab ${c}`;
   if (VIEW_CMD[c]) return api.view(VIEW_CMD[c]);
   if (api.hasCompany(c)) return api.company(c);
   if (METRIC_CMD[c]) return api.metric(METRIC_CMD[c], LONG[METRIC_CMD[c]]);

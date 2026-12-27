@@ -126,6 +126,11 @@
   .dp-toggle { margin:4px 0 8px; }
   #dupontShapes { scroll-margin-top:90px; }
   .dp-pick { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:8px 0 10px; } .dp-pick .viz-sub { margin:0; } .dp-pick label, .dp-pick select { font-size:13px; } .dp-pick select { max-width:300px; }
+  .inv-legends { display:flex; flex-wrap:wrap; gap:4px 40px; font-size:12px; margin-bottom:6px; }
+  .inv-words { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:10px 24px; margin:10px 0; font-size:13px; } .inv-words p { margin:3px 0 0; }
+  table.inv-table td, table.inv-lines td { white-space:normal; text-align:left; vertical-align:top; line-height:1.4; } table.inv-table th, table.inv-lines th { text-align:left; } table.inv-table td:first-child { min-width:150px; } table.inv-table td:last-child { min-width:120px; }
+  table.inv-lines td:nth-child(2), table.inv-lines th:nth-child(2) { text-align:right; }
+  .inv-link { all:unset; cursor:pointer; text-decoration:underline; text-underline-offset:3px; } .inv-link:focus-visible { outline:2px solid var(--ring, #2a78d6); }
   #dupontShapes g.viz-hit:hover .dp-tile, #dupontShapes g.viz-hit:focus-visible .dp-tile { stroke:#2a78d6; stroke-width:1.5; }
   .viz-key.dp-circle { width:10px; height:10px; border-radius:50%; } .viz-key.dp-square { width:10px; height:10px; border-radius:0; } .viz-key.dp-diamond { width:9px; height:9px; border-radius:0; transform:rotate(45deg); } .viz-key.dp-triangle { width:12px; height:11px; border-radius:0; clip-path:polygon(50% 0,100% 100%,0 100%); }
   .trend-head { display:flex; align-items:center; gap:14px; } .trend-head select { padding:5px; border:1px solid #c9c9d6; }
@@ -258,6 +263,7 @@
     <button data-tab="reserving">Reserving Detail</button>
     <button data-tab="capstr">Capital</button>
     <button data-tab="capital">Returns</button>
+    <button data-tab="invacc">Investment Accounting</button>
     <button data-tab="upload" id="uploadTab" class="hidden">Upload data</button>
   </nav>
 
@@ -394,11 +400,24 @@
     </div>
   </section>
 
+  <section id="invacc" class="hidden">
+    <p class="sub" id="invInfo"></p>
+    <div id="invEmpty" class="empty hidden">No investment data yet. Use <b>Upload data</b> to load the Investment Accounting workbook.</div>
+    <div id="invBody" class="hidden">
+      <div class="controls">
+        <label>Cohort <select id="iCohort"></select></label>
+        <label>Sort <select id="iSort"></select></label>
+        <span class="muted">Latest balance sheet for each company. This tab has no history.</span>
+      </div>
+      <div id="invArea"></div>
+    </div>
+  </section>
+
   <section id="upload" class="hidden">
     <div class="card">
       <h2>1. Choose the workbook</h2>
       <input type="file" id="file" accept=".xlsx,.xlsm">
-      <p class="sub" style="margin-top:10px">Choose either workbook: the <b>P&amp;C Financials Tracker</b> (Results Snapshot and Snapshot Charts) or the <b>P&amp;C Reserve Development Components</b> workbook (Reserving Detail) or the <b>Capital &amp; ROE</b> workbook (Capital and Returns). The site recognises which one it is. The file is read in your browser and only its figures are saved.</p>
+      <p class="sub" style="margin-top:10px">Choose a workbook: the <b>P&amp;C Financials Tracker</b> (Results Snapshot and Snapshot Charts) or the <b>P&amp;C Reserve Development Components</b> workbook (Reserving Detail) or the <b>Capital &amp; ROE</b> workbook (Capital and Returns) or the <b>Investment Accounting</b> workbook (Investment Accounting). The site recognises which one it is. The file is read in your browser and only its figures are saved.</p>
       <div id="preview"></div>
       <button class="primary busy-btn hidden" id="publish"><span class="idle">Publish to dashboard</span><span class="busy">Publishing…</span></button>
       <p id="upMsg" class="msg"></p>
@@ -418,6 +437,7 @@ import { parseWorkbook, parseReserveWorkbook, isReserveWorkbook } from "./parse.
 import { renderReserves, buildModel, qLabel, MEASURES as R_MEASURES } from "./reserves.js";
 import { renderSummary, COHORTS } from "./reserves_summary.js";
 import { parseCapitalWorkbook, isCapitalWorkbook, buildCapital } from "./capital.js";
+import { isInvestmentWorkbook, parseInvestmentWorkbook, renderInvestments, SORTS as INV_SORTS } from "./investments.js";
 import { renderCapital } from "./capital_page.js";
 import { renderCapitalStructure } from "./capital_structure.js";
 import { renderCharts, SERIES_COLORS } from "./charts.js";
@@ -445,6 +465,7 @@ const state = { data: null, meta: null, isEditor: false, self: "", view: { type:
   sst: { asOf: null, cohort: "all", company: null, sort: null },
   ust: { cohort: "all", company: null, sort: null, tsort: null },
   nst: { basis: "wtd", metric: "cr", show: "level", group: "all" },
+  inv: null, ist: { cohort: "all", sort: "aoci", company: null },
   notes: {}, res: null, resMeta: null, rst: { measure: "pct", sort: "name", pick: null, cohort: "all", asOf: null } };
 try { const c = JSON.parse(localStorage.getItem("chartOpts") || "null"); if (c) Object.assign(state.charts, c); } catch {}
 try { const v = JSON.parse(localStorage.getItem("dashView") || "null"); if (v) state.view = v; } catch {}
@@ -484,6 +505,12 @@ async function loadData() {
   if (state.cap) $("capInfo").textContent = $("csInfo").textContent = info(cpRow);
   $("capEmpty").classList.toggle("hidden", !!state.cap); $("capBody").classList.toggle("hidden", !state.cap);
   $("csEmpty").classList.toggle("hidden", !!state.cap); $("csBody").classList.toggle("hidden", !state.cap);
+  // investment accounting
+  const ivRow = list.find((r) => r.kind === "investments");
+  try { state.inv = ivRow ? await fetchData(ivRow.id) : null; $("invInfo").textContent = ivRow ? info(ivRow) : ""; }
+  catch (e) { state.inv = null; $("invInfo").textContent = "Could not load investment data: " + e.message; }
+  $("invEmpty").classList.toggle("hidden", !!state.inv); $("invBody").classList.toggle("hidden", !state.inv);
+  if (state.tab === "invacc") renderInvTab();
   // context notes for Quarter in Review (shared settings row; editors write it)
   { const { data: nrow } = await sb.from("dash_settings").select("value").eq("key", "recap_notes").maybeSingle(); state.notes = nrow?.value || {}; }
   // tracker
@@ -500,7 +527,7 @@ async function loadData() {
 
 async function loadHistory() {
   const { data } = await sb.from("dash_uploads").select("uploaded_at, file_name, uploaded_by_email, kind:data->>kind").order("id", { ascending: false }).limit(12);
-  $("history").innerHTML = (data || []).map((r) => `<tr><td>${esc(when(r.uploaded_at))}</td><td>${r.kind === "reserves" ? "Reserves" : r.kind === "capital" ? "Capital" : "Tracker"}</td><td>${esc(r.file_name)}</td><td>${esc(r.uploaded_by_email)}</td></tr>`).join("") || `<tr><td colspan="4">None yet</td></tr>`;
+  $("history").innerHTML = (data || []).map((r) => `<tr><td>${esc(when(r.uploaded_at))}</td><td>${r.kind === "reserves" ? "Reserves" : r.kind === "capital" ? "Capital" : r.kind === "investments" ? "Investment accounting" : "Tracker"}</td><td>${esc(r.file_name)}</td><td>${esc(r.uploaded_by_email)}</td></tr>`).join("") || `<tr><td colspan="4">None yet</td></tr>`;
 }
 
 // ---------- Period choices: only offer periods with enough data ----------
@@ -850,6 +877,14 @@ $("file").addEventListener("change", async (e) => {
     $("preview").innerHTML = `<p class="sub">Reading ${esc(f.name)}…</p>`;
     XLSX = XLSX || await import("https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs");
     const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
+    if (isInvestmentWorkbook(wb)) {
+      const parsed = parseInvestmentWorkbook(XLSX, wb, f.name);
+      state.parsed = parsed;
+      $("preview").innerHTML = `<p><span class="ok">Read OK: investment accounting workbook.</span> ${Object.keys(parsed.names).length} companies, ${parsed.rows.length} holdings. This updates the Investment Accounting tab.</p>
+        ${parsed.warnings.length ? `<p class="warn">${parsed.warnings.length} warning(s):</p><ul>${parsed.warnings.slice(0, 30).map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}`;
+      $("publish").classList.remove("hidden");
+      return;
+    }
     if (isCapitalWorkbook(wb)) {
       const parsed = parseCapitalWorkbook(XLSX, wb, f.name);
       state.parsed = parsed;
@@ -892,20 +927,35 @@ $("publish").addEventListener("click", async () => {
   });
   if (error) { $("upMsg").textContent = "Upload failed: " + error.message; return; }
   $("publish").classList.add("hidden"); $("file").value = "";
-  $("preview").innerHTML = `<p class="ok">Published. ${state.parsed.kind === "reserves" ? "Reserving Detail now shows" : state.parsed.kind === "capital" ? "The Capital and Returns tabs now show" : "Results Snapshot and Snapshot Charts now show"} this file.</p>`;
+  $("preview").innerHTML = `<p class="ok">Published. ${state.parsed.kind === "reserves" ? "Reserving Detail now shows" : state.parsed.kind === "capital" ? "The Capital and Returns tabs now show" : state.parsed.kind === "investments" ? "Investment Accounting now shows" : "Results Snapshot and Snapshot Charts now show"} this file.</p>`;
   await loadData(); await loadHistory();
 });
+
+// ---------- Investment Accounting ----------
+function renderInvTab(toDetail) {
+  if (!state.inv) return;
+  const st = state.ist;
+  $("iCohort").innerHTML = `<option value="all">All companies</option>` + COHORTS.map((c) => `<option value="${c.key}" ${c.key === st.cohort ? "selected" : ""}>${esc(c.label)}</option>`).join("");
+  $("iSort").innerHTML = Object.entries(INV_SORTS).map(([k, [l]]) => `<option value="${k}" ${k === st.sort ? "selected" : ""}>${esc(l)}</option>`).join("");
+  const y = window.scrollY;
+  renderInvestments($("invArea"), state.inv, st, renderInvTab);
+  window.scrollTo(0, y);
+  if (toDetail) setTimeout(() => $("invDetail")?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 50);
+}
+$("iCohort").addEventListener("change", (e) => { state.ist.cohort = e.target.value; renderInvTab(); });
+$("iSort").addEventListener("change", (e) => { state.ist.sort = e.target.value; renderInvTab(); });
 
 // ---------- Tabs and login ----------
 $("tabs").addEventListener("click", (e) => { const t = e.target.dataset.tab; if (t) showTab(t); });
 function showTab(t) {
   state.tab = t; document.documentElement.dataset.tab = t;
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
-  ["dash", "charts", "recap", "univ", "uw", "reserving", "capstr", "capital", "upload"].forEach((id) => $(id).classList.toggle("hidden", t !== id));
+  ["dash", "charts", "recap", "univ", "uw", "reserving", "capstr", "capital", "invacc", "upload"].forEach((id) => $(id).classList.toggle("hidden", t !== id));
   if (t === "dash" && state.data) { renderControls(); render(); }
   if (t === "charts" && state.data) renderChartsTab();
   if (t === "capital") renderCapitalTab();
   if (t === "capstr") renderCapStrTab();
+  if (t === "invacc") renderInvTab();
   if (t === "uw") renderUwTab();
   if (t === "univ") renderUnivTab();
   if (t === "recap") renderRecapTab();
@@ -925,7 +975,7 @@ $("cmd").addEventListener("submit", (e) => {
   $("cmdMsg").textContent = runCommand(raw, {
     tabs, light: () => setLook(false),
     showTab: (i) => { showTab(tabs()[i].dataset.tab); window.scrollTo(0, 0); return ""; },
-    view: (type) => { if (state.tab === "reserving" || state.tab === "upload") return "This tab has no view setting"; state.view.type = type; showTab(state.tab); return ""; },
+    view: (type) => { if (state.tab === "reserving" || state.tab === "invacc" || state.tab === "upload") return "This tab has no view setting"; state.view.type = type; showTab(state.tab); return ""; },
     hasCompany: (c) => c !== state.self && state.data.companies.some((x) => x.ticker === c),
     company: (c) => { if (LONDON.has(c) ? state.listing === "us" : state.listing === "london") state.listing = "all"; state.term.pick = c; showTab("dash"); return `${state.data.companies.find((x) => x.ticker === c).name} added to trend`; },
     metric: (k, name) => { const m = METRICS.find((x) => x.key === k); state.term.metric = k; state.sort = { key: k, dir: m.better === "high" ? -1 : 1 }; showTab("dash"); return `Sorted by ${name}`; },
