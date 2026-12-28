@@ -1,4 +1,4 @@
-// Investment Accounting tab: portfolio mix, accounting classification, and recognition of fair value changes.
+// Investment Accounting tab: portfolio mix, accounting classification, and financial statement impact.
 // Latest balance sheet only. Reads the Holdings and Accounting tabs of the investment accounting workbook.
 // Names and wording from the workbook are inserted with textContent only.
 import { showTip, hideTip, el, text, legend } from "./charts.js";
@@ -77,36 +77,37 @@ export function renderInvestments(container, data, st, onState) {
 
 function overview(container, shown, list, cur, pick, coh) {
   const card = h("div", "viz-card"), med = (f) => median(list.map(f));
-  card.append(h("h3", null, "Portfolio mix and recognition of fair value changes"));
+  card.append(h("h3", null, "Portfolio mix and financial statement impact"));
   const allNi = list.filter((c) => c.move["AOCI"] === 0).map((c) => c.name);
-  card.append(h("p", "viz-sub", `The median company${coh ? ` in ${coh.label}` : ""} holds ${pct(med((c) => c.hold["Bonds"]))} of its portfolio in bonds. Fair value changes are recognized in accumulated other comprehensive income (AOCI), outside net income, on ${pct(med((c) => c.move["AOCI"]))}, and in net income on ${pct(med((c) => c.move["Net income"]))}.${allNi.length ? ` ${allNi.length === list.length ? "None of these companies use" : `${allNi.length} of ${list.length} don't use`} AOCI for investments${allNi.length <= 8 ? `: ${allNi.join(", ")}` : ""}.` : ""}`));
+  card.append(h("p", "viz-sub", `The median company${coh ? ` in ${coh.label}` : ""} holds ${pct(med((c) => c.hold["Bonds"]))} of its portfolio in bonds. Changes in value are recorded in accumulated other comprehensive income (AOCI), outside net income, on ${pct(med((c) => c.move["AOCI"]))} of the portfolio, and in net income on ${pct(med((c) => c.move["Net income"]))}.${allNi.length ? ` ${allNi.length === list.length ? "None of these companies use" : `${allNi.length} of ${list.length} don't use`} AOCI for investments${allNi.length <= 8 ? `: ${allNi.join(", ")}` : ""}.` : ""}`));
   card.append(h("p", "viz-sub", "Both bars show the whole portfolio, excluding cash. Select a company to trace it below."));
   const W = 1160, X0 = 196, BW = 412, X1 = X0 + BW + 36, RH = 24, TOP = 26, H = TOP + shown.length * RH + 6;
   const leg = h("div", "inv-legends"), a = h("div"), b = h("div"); leg.append(a, b); card.append(leg);
   a.append(h("strong", null, "Portfolio mix")); legend(a, HOLDINGS.map((k) => ({ label: k.k, color: k.color, kind: "rect" })));
-  b.append(h("strong", null, "Recognition of fair value changes")); legend(b, MOVES.map((k) => ({ label: k.label, color: k.color, kind: "rect" })));
+  b.append(h("strong", null, "Financial statement impact")); legend(b, MOVES.map((k) => ({ label: k.label, color: k.color, kind: "rect" })));
   const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "group", "aria-label": "Portfolio mix and accounting by company" });
-  text(svg, X0, 14, "Portfolio mix", { "font-size": 12 }); text(svg, X1, 14, "Recognition of fair value changes", { "font-size": 12 }); text(svg, W - 4, 14, "Investments", { "font-size": 12, "text-anchor": "end" });
+  text(svg, X0, 14, "Portfolio mix", { "font-size": 12 }); text(svg, X1, 14, "Financial statement impact", { "font-size": 12 }); text(svg, W - 4, 14, "Investments", { "font-size": 12, "text-anchor": "end" });
   shown.forEach((c, i) => {
     const y = TOP + i * RH, on = c.t === cur.t;
-    const g = el("g", { class: "viz-hit", tabindex: 0, role: "button", "aria-pressed": on, "aria-label": `${c.name}: ${HOLDINGS.map((k) => `${k.k} ${pct(c.hold[k.k])}`).join(", ")}. Fair value changes recognized in: ${MOVES.map((k) => `${k.label} ${pct(c.move[k.k])}`).join(", ")}` }, svg);
+    const g = el("g", { class: "viz-hit", tabindex: 0, role: "button", "aria-pressed": on, "aria-label": `${c.name}: ${HOLDINGS.map((k) => `${k.k} ${pct(c.hold[k.k])}`).join(", ")}. Changes in value recorded in: ${MOVES.map((k) => `${k.label} ${pct(c.move[k.k])}`).join(", ")}` }, svg);
     g.style.cursor = "pointer";
     el("rect", { x: 0, y, width: W, height: RH, fill: on ? "#e8f3fc" : "transparent" }, g);
     text(g, 6, y + 16, c.name, { fill: INK.primary, "font-size": 12.5, "font-weight": on || c.t === SELF ? 700 : 400 });
     const bar = (x0, keys, val) => { let x = x0; keys.forEach((k) => { const v = val[k.k]; if (!v) return; const w = v * BW; el("rect", { x, y: y + 4, width: Math.max(0.6, w - 1), height: RH - 8, fill: k.color }, g); if (w >= 32) text(g, x + (w - 1) / 2, y + 16.5, pct(v), { fill: k.dark ? "#111111" : "#ffffff", "font-size": 11, "text-anchor": "middle", "pointer-events": "none" }); x += w; }); };
     bar(X0, HOLDINGS, c.hold); bar(X1, MOVES, c.move);
     text(g, W - 4, y + 16, usd(c.total), { fill: INK.primary, "font-size": 12, "text-anchor": "end" });
-    const tip = (e) => showTip(e, [...HOLDINGS.map((k) => ({ color: k.color, value: pct(c.hold[k.k]), label: k.k })), ...MOVES.map((k) => ({ color: k.color, value: pct(c.move[k.k]), label: `recognized: ${k.label}` }))], `${c.name} · ${dateTxt(c.asOf)}`);
+    const tip = (e) => showTip(e, [...HOLDINGS.map((k) => ({ color: k.color, value: pct(c.hold[k.k]), label: k.k })), ...MOVES.map((k) => ({ color: k.color, value: pct(c.move[k.k]), label: `impact: ${k.label}` }))], `${c.name} · ${dateTxt(c.asOf)}`);
     g.addEventListener("mousemove", tip); g.addEventListener("mouseleave", hideTip);
     g.addEventListener("click", () => { hideTip(); pick(c.t, true); }); g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(c.t, true); } });
   });
   card.append(svg);
   const dates = [...new Set(shown.map((c) => c.asOf))].sort(), late = dates.at(-1), old = shown.filter((c) => c.asOf !== late);
   card.append(h("p", "viz-note", `Balance sheets at ${dateTxt(late)}${old.length ? `, except ${old.map((c) => `${c.name} (${dateTxt(c.asOf)})`).join(", ")}` : ""}.`));
+  card.append(h("p", "viz-note", "Holdings carried at cost show no change in value, apart from impairments and credit losses. Short-term investments are shown separately, whatever their accounting."));
   // figures
   const d = h("details", "viz-table"); d.append(h("summary", null, "Show the figures, including how bonds are classified"));
   const wrap = h("div", "tablewrap"), tb = h("table"), th = h("thead"), g1 = h("tr"), g2 = h("tr"), body = h("tbody"), foot = h("tfoot");
-  [["", 2], ["Portfolio mix", HOLDINGS.length], ["Recognition of fair value changes", MOVES.length], ["Bonds only, by classification", 3]].forEach(([l, n]) => { const c = h("th", "grp", l); c.colSpan = n; g1.append(c); });
+  [["", 2], ["Portfolio mix", HOLDINGS.length], ["Financial statement impact", MOVES.length], ["Bonds only, by classification", 3]].forEach(([l, n]) => { const c = h("th", "grp", l); c.colSpan = n; g1.append(c); });
   ["Company", "Investments ($m)", ...HOLDINGS.map((k) => k.k), "AOCI", "Net income", "Carried at cost", "Short-term", "Available for sale", "Held to maturity", "Through net income"].forEach((l) => g2.append(h("th", null, l)));
   th.append(g1, g2);
   const vals = (c) => [...HOLDINGS.map((k) => c.hold[k.k]), ...MOVES.map((k) => c.move[k.k]), c.afs, c.htm, c.fvni];
@@ -129,7 +130,7 @@ function detail(container, c, shown, pick) {
   const used = cols.map((ks, i) => ks.filter((k) => c.rows.some((r) => r[key[i]] === k && r.v > 0))), most = Math.max(...used.map((u) => u.length)), sc = (H - TOP - 20 - GAP * (most - 1)) / c.total;
   used.forEach((ks, i) => { let y = TOP + (H - TOP - 20 - c.total * sc - GAP * (ks.length - 1)) / 2; ks.forEach((k) => { const v = c.rows.filter((r) => r[key[i]] === k).reduce((a, r) => a + r.v, 0); node[i][k] = { y, h: Math.max(2, v * sc), v, l: y, r: y }; y += v * sc + GAP; }); });
   const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${c.name}: ${c.rows.map((r) => `${r.hold}, ${r.acc}, ${r.move}, ${usd(r.v)}`).join("; ")}` });
-  text(svg, X[0] + NW, 14, "Portfolio mix", { "text-anchor": "end" }); text(svg, X[1], 14, "Accounting classification"); text(svg, X[2], 14, "Recognition of fair value changes");
+  text(svg, X[0] + NW, 14, "Portfolio mix", { "text-anchor": "end" }); text(svg, X[1], 14, "Accounting classification"); text(svg, X[2], 14, "Financial statement impact");
   const color = (k) => HOLDINGS.find((x) => x.k === k).color;
   const band = (i, a, b, v, hold) => { const A = node[i][a], B = node[i + 1][b], w = Math.max(1, v * sc), x0 = X[i] + NW, x1 = X[i + 1], mx = (x0 + x1) / 2, y0 = A.r, y1 = B.l; A.r += v * sc; B.l += v * sc;
     const p = el("path", { d: `M${x0},${y0}C${mx},${y0} ${mx},${y1} ${x1},${y1}L${x1},${y1 + w}C${mx},${y1 + w} ${mx},${y0 + w} ${x0},${y0 + w}Z`, fill: color(hold), "fill-opacity": 0.42 }, svg);
@@ -149,7 +150,7 @@ function detail(container, c, shown, pick) {
   [["Bonds", w.bonds], ["Equities", w.eq], ["Funds, loans, real estate and other", w.other], ["Short-term", w.st]].forEach(([l, v]) => { const b = h("div"); b.append(h("strong", null, l), h("p", null, v || "–")); dl.append(b); });
   card.append(dl); if (w.note) card.append(h("p", "viz-note", `Note: ${w.note}`));
   const d = h("details", "viz-table"); d.append(h("summary", null, "Show each line and its source"));
-  const wrap = h("div", "tablewrap"), tb = h("table", "inv-lines"), th = h("thead"), tr = h("tr"), body = h("tbody"); ["Line in the filing", "$m", "Holding", "Accounting", "Fair value changes recognized in", "Source"].forEach((l) => tr.append(h("th", null, l))); th.append(tr);
+  const wrap = h("div", "tablewrap"), tb = h("table", "inv-lines"), th = h("thead"), tr = h("tr"), body = h("tbody"); ["Line in the filing", "$m", "Holding", "Accounting", "Changes in value recorded in", "Source"].forEach((l) => tr.append(h("th", null, l))); th.append(tr);
   c.rows.forEach((r) => { const x = h("tr"); [r.line + (r.note ? ` (${r.note.replace(/\.$/, "")})` : ""), r.v.toLocaleString("en-US", { maximumFractionDigits: 1 }), r.hold, r.acc, MOVES.find((m) => m.k === r.move).label, `${r.src.replace(/\.pdf$/i, "")}, p${r.pg}`].forEach((v) => x.append(h("td", null, v))); body.append(x); });
   tb.append(th, body); wrap.append(tb); d.append(wrap); card.append(d);
   if (w.src) card.append(h("p", "viz-note", `Accounting treatment from: ${w.src.replace(/\.pdf/gi, "")}. Page numbers are PDF pages.`));
