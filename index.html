@@ -235,6 +235,7 @@
   @media (prefers-reduced-motion:reduce) { button, summary { transition:none !important; } }
 </style>
 <link rel="stylesheet" href="terminal.css">
+<link rel="stylesheet" href="brain.css">
 </head>
 <body>
 
@@ -264,6 +265,7 @@
     <button data-tab="capstr">Capital</button>
     <button data-tab="capital">Returns</button>
     <button data-tab="invacc">Investment Accounting</button>
+    <button data-tab="brain" id="brainTab" class="hidden">Second Brain</button>
     <button data-tab="upload" id="uploadTab" class="hidden">Upload data</button>
   </nav>
 
@@ -413,11 +415,16 @@
     </div>
   </section>
 
+  <section id="brain" class="hidden">
+    <p class="sub" id="brainInfo"></p>
+    <div id="brainArea"></div>
+  </section>
+
   <section id="upload" class="hidden">
     <div class="card">
       <h2>1. Choose the workbook</h2>
-      <input type="file" id="file" accept=".xlsx,.xlsm">
-      <p class="sub" style="margin-top:10px">Choose a workbook: the <b>P&amp;C Financials Tracker</b> (Results Snapshot and Snapshot Charts) or the <b>P&amp;C Reserve Development Components</b> workbook (Reserving Detail) or the <b>Capital &amp; ROE</b> workbook (Capital and Returns) or the <b>Investment Accounting</b> workbook (Investment Accounting). The site recognises which one it is. The file is read in your browser and only its figures are saved.</p>
+      <input type="file" id="file" accept=".xlsx,.xlsm,.json">
+      <p class="sub" style="margin-top:10px">Choose a workbook: the <b>P&amp;C Financials Tracker</b> (Results Snapshot and Snapshot Charts) or the <b>P&amp;C Reserve Development Components</b> workbook (Reserving Detail) or the <b>Capital &amp; ROE</b> workbook (Capital and Returns) or the <b>Investment Accounting</b> workbook (Investment Accounting) or the <b>Second Brain library</b> .json file (Second Brain). The site recognises which one it is. The file is read in your browser and only its figures are saved.</p>
       <div id="preview"></div>
       <button class="primary busy-btn hidden" id="publish"><span class="idle">Publish to dashboard</span><span class="busy">Publishing…</span></button>
       <p id="upMsg" class="msg"></p>
@@ -446,6 +453,7 @@ import { COMPANY_ROE_BASIS } from "./roe.js";
 import { viewNotes } from "./notes.js";
 import { renderUniverse } from "./universe.js";
 import { renderRecap } from "./recap.js";
+import { createBrain, parseLibrary } from "./brain.js";
 import { initUi, whileBusy } from "./ui.js";
 import { isTerm, setTerm, renderSide, runCommand, changeClass, shortName, SHORT } from "./terminal.js";
 
@@ -511,6 +519,9 @@ async function loadData() {
   catch (e) { state.inv = null; $("invInfo").textContent = "Could not load investment data: " + e.message; }
   $("invEmpty").classList.toggle("hidden", !!state.inv); $("invBody").classList.toggle("hidden", !state.inv);
   if (state.tab === "invacc") renderInvTab();
+  // second brain: the tab shows once a library is published; the file itself is fetched when the tab is first opened
+  state.lbRow = list.find((r) => r.kind === "library") || null; $("brainTab").classList.toggle("hidden", !state.lbRow); $("brainInfo").textContent = state.lbRow ? info(state.lbRow) : "";
+  if (state.tab === "brain") renderBrainTab();
   // context notes for Quarter in Review (shared settings row; editors write it)
   { const { data: nrow } = await sb.from("dash_settings").select("value").eq("key", "recap_notes").maybeSingle(); state.notes = nrow?.value || {}; }
   // tracker
@@ -527,7 +538,7 @@ async function loadData() {
 
 async function loadHistory() {
   const { data } = await sb.from("dash_uploads").select("uploaded_at, file_name, uploaded_by_email, kind:data->>kind").order("id", { ascending: false }).limit(12);
-  $("history").innerHTML = (data || []).map((r) => `<tr><td>${esc(when(r.uploaded_at))}</td><td>${r.kind === "reserves" ? "Reserves" : r.kind === "capital" ? "Capital" : r.kind === "investments" ? "Investment accounting" : "Tracker"}</td><td>${esc(r.file_name)}</td><td>${esc(r.uploaded_by_email)}</td></tr>`).join("") || `<tr><td colspan="4">None yet</td></tr>`;
+  $("history").innerHTML = (data || []).map((r) => `<tr><td>${esc(when(r.uploaded_at))}</td><td>${r.kind === "reserves" ? "Reserves" : r.kind === "capital" ? "Capital" : r.kind === "investments" ? "Investment accounting" : r.kind === "library" ? "Second Brain" : "Tracker"}</td><td>${esc(r.file_name)}</td><td>${esc(r.uploaded_by_email)}</td></tr>`).join("") || `<tr><td colspan="4">None yet</td></tr>`;
 }
 
 // ---------- Period choices: only offer periods with enough data ----------
@@ -875,6 +886,11 @@ $("file").addEventListener("change", async (e) => {
   if (!f) return;
   try {
     $("preview").innerHTML = `<p class="sub">Reading ${esc(f.name)}…</p>`;
+    if (/\.json$/i.test(f.name)) {
+      const parsed = parseLibrary(await f.text(), f.name); state.parsed = parsed;
+      $("preview").innerHTML = `<p><span class="ok">Read OK: Second Brain library.</span> ${Object.keys(parsed.firms).length} companies, ${Object.keys(parsed.lines).length} lines of business, ${parsed.entries.length} company-line pairs. This updates the Second Brain tab only.</p>`;
+      $("publish").classList.remove("hidden"); return;
+    }
     XLSX = XLSX || await import("https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs");
     const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
     if (isInvestmentWorkbook(wb)) {
@@ -927,7 +943,7 @@ $("publish").addEventListener("click", async () => {
   });
   if (error) { $("upMsg").textContent = "Upload failed: " + error.message; return; }
   $("publish").classList.add("hidden"); $("file").value = "";
-  $("preview").innerHTML = `<p class="ok">Published. ${state.parsed.kind === "reserves" ? "Reserving Detail now shows" : state.parsed.kind === "capital" ? "The Capital and Returns tabs now show" : state.parsed.kind === "investments" ? "Investment Accounting now shows" : "Results Snapshot and Snapshot Charts now show"} this file.</p>`;
+  $("preview").innerHTML = `<p class="ok">Published. ${state.parsed.kind === "reserves" ? "Reserving Detail now shows" : state.parsed.kind === "capital" ? "The Capital and Returns tabs now show" : state.parsed.kind === "investments" ? "Investment Accounting now shows" : state.parsed.kind === "library" ? "Second Brain now shows" : "Results Snapshot and Snapshot Charts now show"} this file.</p>`;
   await loadData(); await loadHistory();
 });
 
@@ -945,17 +961,33 @@ function renderInvTab(toDetail) {
 $("iCohort").addEventListener("change", (e) => { state.ist.cohort = e.target.value; renderInvTab(); });
 $("iSort").addEventListener("change", (e) => { state.ist.sort = e.target.value; renderInvTab(); });
 
+// ---------- Second Brain ----------
+let brain = null, brainRow = null;
+async function renderBrainTab() {
+  const row = state.lbRow; if (!row) return;
+  brain ||= createBrain($("brainArea"), { isDark: isTerm });
+  if (brainRow !== row.id) {
+    $("brainInfo").textContent = "Loading the library…";
+    const { data, error } = await sb.from("dash_uploads").select("data").eq("id", row.id).single();
+    if (error) { $("brainInfo").textContent = "Could not load the library: " + error.message; return; }
+    if (brainRow !== row.id) { brain.setData(data.data); brainRow = row.id; }
+    $("brainInfo").textContent = `Data uploaded ${when(row.uploaded_at)}${row.uploaded_by_email ? " by " + row.uploaded_by_email : ""}. Business models, lines and geography from company filings and calls; premium covers the first nine months of 2026.`;
+  }
+  if (state.tab === "brain") brain.show();
+}
+
 // ---------- Tabs and login ----------
 $("tabs").addEventListener("click", (e) => { const t = e.target.dataset.tab; if (t) showTab(t); });
 function showTab(t) {
   state.tab = t; document.documentElement.dataset.tab = t;
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
-  ["dash", "charts", "recap", "univ", "uw", "reserving", "capstr", "capital", "invacc", "upload"].forEach((id) => $(id).classList.toggle("hidden", t !== id));
+  ["dash", "charts", "recap", "univ", "uw", "reserving", "capstr", "capital", "invacc", "brain", "upload"].forEach((id) => $(id).classList.toggle("hidden", t !== id));
   if (t === "dash" && state.data) { renderControls(); render(); }
   if (t === "charts" && state.data) renderChartsTab();
   if (t === "capital") renderCapitalTab();
   if (t === "capstr") renderCapStrTab();
   if (t === "invacc") renderInvTab();
+  if (t === "brain") renderBrainTab();
   if (t === "uw") renderUwTab();
   if (t === "univ") renderUnivTab();
   if (t === "recap") renderRecapTab();
@@ -970,12 +1002,13 @@ $("lookBtn").addEventListener("click", () => setLook(!isTerm())); lookLabel();
 document.documentElement.dataset.tab = state.tab;
 $("cmd").addEventListener("submit", (e) => {
   e.preventDefault(); const raw = $("cmdIn").value; $("cmdIn").value = "";
+  if (state.tab === "brain") { const got = brain?.command(raw); if (got) { $("cmdMsg").textContent = got; return; } }
   if (!state.data) { $("cmdMsg").textContent = "No data loaded yet"; return; }
   const tabs = () => [...document.querySelectorAll("#tabs button:not(.hidden)")];
   $("cmdMsg").textContent = runCommand(raw, {
     tabs, light: () => setLook(false),
     showTab: (i) => { showTab(tabs()[i].dataset.tab); window.scrollTo(0, 0); return ""; },
-    view: (type) => { if (state.tab === "reserving" || state.tab === "invacc" || state.tab === "upload") return "This tab has no view setting"; state.view.type = type; showTab(state.tab); return ""; },
+    view: (type) => { if (state.tab === "reserving" || state.tab === "invacc" || state.tab === "brain" || state.tab === "upload") return "This tab has no view setting"; state.view.type = type; showTab(state.tab); return ""; },
     hasCompany: (c) => c !== state.self && state.data.companies.some((x) => x.ticker === c),
     company: (c) => { if (LONDON.has(c) ? state.listing === "us" : state.listing === "london") state.listing = "all"; state.term.pick = c; showTab("dash"); return `${state.data.companies.find((x) => x.ticker === c).name} added to trend`; },
     metric: (k, name) => { const m = METRICS.find((x) => x.key === k); state.term.metric = k; state.sort = { key: k, dir: m.better === "high" ? -1 : 1 }; showTab("dash"); return `Sorted by ${name}`; },
