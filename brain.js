@@ -54,6 +54,32 @@ export function companiesIn(d, g, line, cuts = {}) {
 }
 const topicFirms = (d, g, i, cuts) => { const n = nameOf(i); return kindOf(i) === "l" ? new Set(companiesIn(d, g, n, cuts).keys()) : kindOf(i) === "m" ? new Set(d.models.find((m) => m.name === n)?.firms || []) : new Set(Object.keys(d.places[n]?.links || {})); };
 
+// ---------- One company's connection to one line, place or business model ----------
+// Everything the notes say about the pair: rows and remarks on the topic page, plus lines of the company page that name the place.
+const PLACE = { "London and Lloyd's": /Lloyd|London|[Ss]yndicate|Talbot|Hardy|Apollo/, Bermuda: /Bermuda/, Europe: /Europe|\bUK\b|Ireland|Irish|Germany|Luxembourg|Switzerland/, "Asia Pacific": /Asia|Japan|Australia|Singapore|Hong Kong|India\b/, "United States": /United States|\bUS\b|North America/, California: /California/, Florida: /Florida/, Texas: /Texas/ };
+const uncite = (t) => t.replace(/\(\[\[Sources[^\]]*\]\]\)/g, "");
+const splitRow = (l) => l.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, "|").trim());
+export function connection(d, g, f, topic) {
+  const k = topic[0], n = topic.slice(2), out = { facts: [], remarks: [], profile: [], unknown: [], lines: [], tagged: 0, of: 0 };
+  if (k === "m") { const m = d.firms[f].md.match(/## Business model\n([\s\S]*?)(?=\n## |$)/); out.model = m ? m[1].trim() : ""; return out; }
+  const L = (k === "l" ? d.lines : d.places)[n].md.split("\n"); let head = null, sec = "";
+  L.forEach((l, i) => {
+    if (l.startsWith("## ")) { sec = l.slice(3); head = null; return; }
+    if (l.startsWith("|")) { const c = splitRow(l); if (!head) { head = c; return; } if (c[0].replace(/\|.*(?=\]\])/, "") === `[[${f}]]`) c.slice(1).forEach((v, j) => { if (v && !/^(n\/a|-)$/i.test(v)) out.facts.push([head[j + 1], v]); }); return; }
+    head = null; if (!l.trim() || l.startsWith("*General") || l.startsWith(">")) return;
+    if (sec.startsWith(`${f} `) || sec.startsWith(`${f}'s`) || uncite(l).includes(`[[${f}]]`) || new RegExp(`(^|[^\\w[])${f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(uncite(l))) out.remarks.push(l);
+  });
+  const mine = d.entries.filter((e) => e.f === f);
+  if (k === "l") { const set = new Set([n, ...(g.kids[n] || [])]); out.lines = mine.filter((e) => set.has(e.l));
+    // the premium table and entry text already show these
+    const bare = (t) => uncite(t).replace(/\W+/g, " ").toLowerCase(), said = out.lines.map((e) => bare(e.md).slice(0, 45)).filter((t) => t.length > 12);
+    out.facts = out.facts.filter(([h]) => !/premium|change|gross or net|pockets? (included|without)/i.test(h)); out.remarks = out.remarks.filter((m) => !said.some((t) => bare(m).includes(t))); return out; }
+  const re = PLACE[n] || new RegExp(n), written = d.places[n].view === "written";
+  let s = ""; d.firms[f].md.split("\n").forEach((l) => { if (l.startsWith("## ")) { s = l.slice(3); return; } if (!l.trim() || l.startsWith("|") || l.startsWith("**In one line") || s === "Competitors") return; if (re.test(uncite(l))) (s === "Open questions" ? out.unknown : out.profile).push([s, l.replace(/^\s*(-|\d+\.) /, "")]); });
+  out.lines = mine.filter((e) => re.test(uncite(e.md) + " " + e.pnote)); out.of = mine.length; out.tagged = mine.filter((e) => (written ? e.frm : e.risk).some((w) => re.test(w))).length;
+  return out;
+}
+
 // ---------- Layouts ----------
 function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; }
 function networkLayout(g) {
@@ -119,7 +145,7 @@ const EDGE = { entry: "l", tree: "l", model: "m", risk: "p", written: "p", rival
 export function createBrain(root, { isDark }) {
   let d = null, g = null, pos = null, look = DARK, raf = 0, hl = null, vis = null, W = 0, H = 0, hover = null, drag = null, idle = 0, labels = [];
   const still = matchMedia("(prefers-reduced-motion:reduce)").matches;
-  const st = { sel: null, doc: null, pins: [], hist: [], layout: "network", layers: { entry: true, model: true, risk: true, written: true, rival: false }, cuts: {}, view: "summary" };
+  const st = { sel: null, from: null, doc: null, pins: [], hist: [], layout: "network", layers: { entry: true, model: true, risk: true, written: true, rival: false }, cuts: {}, view: "summary" };
   const cam = { yaw: 0.5, pitch: 0.28, zoom: 1, px: 0, py: 0, tz: 1 }, cur = new Map();
 
   // ----- frame -----
@@ -131,16 +157,21 @@ export function createBrain(root, { isDark }) {
   const cutBox = h("div", "sb-cuts"); bar.append(find, lay, cutBox);
   const grid = h("div", "sb-grid"), stage = h("div", "sb-stage"), cv = h("canvas"), side = h("aside", "sb-side"), key = h("div", "sb-key"), tools = h("div", "sb-tools"), tip = h("div", "sb-tip hidden"), status = h("div", "sb-status"); status.setAttribute("role", "status");
   cv.setAttribute("role", "img"); side.setAttribute("aria-label", "Details");
-  [["+", "Zoom in", () => (cam.tz = Math.min(3.2, cam.tz * 1.3))], ["−", "Zoom out", () => (cam.tz = Math.max(0.5, cam.tz / 1.3))], ["Reset", "Clear the selection and reset the view", () => { Object.assign(st, { sel: null, doc: null, pins: [], hist: [], cuts: {}, view: "summary" }); cam.tz = 1; cam.px = cam.py = 0; refresh(); }]].forEach(([t, l, f]) => { const b = btn("ghost", t, f); b.title = l; b.setAttribute("aria-label", l); tools.append(b); });
+  [["+", "Zoom in", () => (cam.tz = Math.min(3.2, cam.tz * 1.3))], ["−", "Zoom out", () => (cam.tz = Math.max(0.5, cam.tz / 1.3))], ["Reset", "Clear the selection and reset the view", () => { Object.assign(st, { sel: null, from: null, doc: null, pins: [], hist: [], cuts: {}, view: "summary" }); cam.tz = 1; cam.px = cam.py = 0; refresh(); }]].forEach(([t, l, f]) => { const b = btn("ghost", t, f); b.title = l; b.setAttribute("aria-label", l); tools.append(b); });
   const top0 = h("div", "sb-strip"), plot = h("div", "sb-plot"); top0.append(key, tools); plot.append(cv, status, tip); stage.append(top0, plot); grid.append(stage, side); root.append(bar, grid);
   const ctx = cv.getContext("2d");
 
   // ----- selection -----
   const go = { id: (k, n, sec) => (k === "s" ? d.sources[n] : k === "c" ? d.comparison : g.ix[id(k, n)]) ? { id: id(k, n), sec } : null, open: (i, sec) => select(i, sec) };
-  function select(i, sec) {
-    if ("sc".includes(kindOf(i))) { if (st.doc !== i) st.hist.push({ sel: st.sel, doc: st.doc, view: st.view }); st.doc = i; refresh(sec); return; }
+  // The company and topic behind the current step, so a page opened from a company starts with that company.
+  function trail(i) {
+    if (kindOf(i) === "f") return st.sel && kindOf(st.sel) !== "f" && topicFirms(d, g, st.sel, {}).has(nameOf(i)) ? st.sel : null;
+    const f = !st.sel ? null : kindOf(st.sel) === "f" ? st.sel : st.from; return f && topicFirms(d, g, i, {}).has(nameOf(f)) ? f : null;
+  }
+  function select(i, sec, fresh) {
+    if ("sc".includes(kindOf(i))) { if (st.doc !== i) st.hist.push({ sel: st.sel, from: st.from, doc: st.doc, view: st.view }); st.doc = i; refresh(sec); return; }
     if (i === st.sel && !st.doc) return;
-    st.hist.push({ sel: st.sel, doc: st.doc, view: st.view }); st.sel = i; st.doc = null; cam.tz = 1; cam.px = cam.py = 0; if (st.layout === "network") { cam.yaw = Math.atan2(Math.sin(cam.yaw), Math.cos(cam.yaw)); cam.home = true; } refresh();
+    st.hist.push({ sel: st.sel, from: st.from, doc: st.doc, view: st.view }); st.from = fresh ? null : trail(i); st.sel = i; st.doc = null; cam.tz = 1; cam.px = cam.py = 0; if (st.layout === "network") { cam.yaw = Math.atan2(Math.sin(cam.yaw), Math.cos(cam.yaw)); cam.home = true; } refresh();
   }
   function back() { const p = st.hist.pop(); if (!p) return; Object.assign(st, p); if (st.sel && st.layout === "network") cam.home = true; refresh(); }
   function pin(i) { st.pins = st.pins.includes(i) ? st.pins.filter((x) => x !== i) : [...st.pins, i].slice(-6); if (st.pins.length >= 2 && !st.sel && st.layout === "network") cam.home = true; refresh(); }
@@ -204,13 +235,13 @@ export function createBrain(root, { isDark }) {
     const line = (e, a, w) => { const A = S.get(e.a), B = S.get(e.b); ctx.globalAlpha = a; ctx.strokeStyle = look[EDGE[e.k]]; ctx.lineWidth = w; ctx.setLineDash(e.firm ? [] : [3, 4]); ctx.beginPath(); ctx.moveTo(A.x, A.y); const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2, bend = planes ? 0 : 0.06; ctx.quadraticCurveTo(mx + (B.y - A.y) * bend, my - (B.x - A.x) * bend, B.x, B.y); ctx.stroke(); };
     const base = look === DARK ? 1 : 1.25;
     vis.E.forEach((e) => { if (!strong || !strong.has(e)) line(e, (focus ? 0.035 : e.k === "tree" || e.k === "model" ? 0.38 : 0.13) * base, 1); });
-    if (focus) focus.E.forEach((e) => { const direct = !hl?.centre || e.a === hl.centre || e.b === hl.centre; line(e, direct ? 0.62 : 0.2, direct ? 1.4 : 1); }); ctx.setLineDash([]);
+    if (focus) focus.E.forEach((e) => { const direct = !hl?.centre || e.a === hl.centre || e.b === hl.centre, path = st.from && direct && (e.a === st.from || e.b === st.from); line(e, path ? 1 : direct ? (st.from ? 0.42 : 0.62) : 0.2, path ? 3.4 : direct ? 1.4 : 1); }); ctx.setLineDash([]);
     if (hl && !still) hl.E.forEach((e, i) => { // signals running along the connections
       if (hl.centre && e.a !== hl.centre && e.b !== hl.centre) return; const out = !hl.centre || e.a === hl.centre, A = S.get(out ? e.a : e.b), B = S.get(out ? e.b : e.a), u = (t / 2600 + i * 0.137) % 1, bend = planes ? 0 : (out ? 1 : -1) * 0.06, qx = (A.x + B.x) / 2 + (B.y - A.y) * bend, qy = (A.y + B.y) / 2 - (B.x - A.x) * bend;
       const x = (1 - u) ** 2 * A.x + 2 * u * (1 - u) * qx + u * u * B.x, y = (1 - u) ** 2 * A.y + 2 * u * (1 - u) * qy + u * u * B.y; ctx.globalAlpha = Math.sin(u * Math.PI) * 0.9; ctx.fillStyle = look.ink; ctx.beginPath(); ctx.arc(x, y, 1.6, 0, 7); ctx.fill();
     });
     const order = g.nodes.filter((n) => vis.on.has(n.id)).sort((a, b) => S.get(b.id).z - S.get(a.id).z), lit = (n) => !focus || focus.set.has(n.id);
-    order.forEach((n) => { const p = S.get(n.id), on = lit(n), c = look[n.k], big = n.id === st.sel || (st.pins.includes(n.id) && (!hl || hl.set.has(n.id))), R = size(n) * p.f * (big ? 1.9 : on && hl ? 1.2 : 1) * Math.sqrt(cam.zoom); p.r = R;
+    order.forEach((n) => { const p = S.get(n.id), on = lit(n), c = look[n.k], big = n.id === st.sel || (n.id === st.from && !!hl) || (st.pins.includes(n.id) && (!hl || hl.set.has(n.id))), R = size(n) * p.f * (big ? 1.9 : on && hl ? 1.2 : 1) * Math.sqrt(cam.zoom); p.r = R;
       ctx.globalAlpha = on ? 1 : 0.13;
       if (on && (hl || n.k !== "l" || !n.parent) && look === DARK) { const gr = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, R * 3.2); gr.addColorStop(0, c + "66"); gr.addColorStop(1, c + "00"); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(p.x, p.y, R * 3.2, 0, 7); ctx.fill(); }
       ctx.fillStyle = c; ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, 7); ctx.fill();
@@ -222,7 +253,7 @@ export function createBrain(root, { isDark }) {
   const FONT = () => (look === DARK ? '"IBM Plex Sans Condensed","Arial Narrow",Arial,sans-serif' : "Montserrat,Arial,sans-serif");
   function near(i) { const set = new Set([i]), E = vis.E.filter((e) => e.a === i || e.b === i); E.forEach((e) => { set.add(e.a); set.add(e.b); }); return { set, E }; }
   function label(ns, S, focus) { // most important first; a label is moved, then dropped, before it overlaps another
-    const pri = (n) => (n.id === hover ? 0 : n.id === st.sel || st.pins.includes(n.id) ? 1 : hl?.set.has(n.id) ? 2 : n.k === "l" && !n.parent ? 3 : n.k === "f" ? 4 : n.k === "p" ? 5 : n.k === "m" ? 6 : 7), box = []; labels = [];
+    const pri = (n) => (n.id === hover ? 0 : n.id === st.sel || n.id === st.from || st.pins.includes(n.id) ? 1 : hl?.set.has(n.id) ? 2 : n.k === "l" && !n.parent ? 3 : n.k === "f" ? 4 : n.k === "p" ? 5 : n.k === "m" ? 6 : 7), box = []; labels = [];
     const dots = ns.map((n) => S.get(n.id)), free = (b) => !box.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]) && b[0] > 2 && b[2] < W - 2 && b[1] > 2 && b[3] < H - 2;
     [...ns].sort((a, b) => pri(a) - pri(b)).forEach((n) => {
       const p = S.get(n.id), q = pri(n); if (q === 7 && !focus && cam.zoom < 1.35) return; if (q === 6 && !focus && cam.zoom < 1.15 && st.layout !== "planes") return;
@@ -284,6 +315,20 @@ export function createBrain(root, { isDark }) {
   const groups = (es) => [["Net premium written", (e) => /^net/.test(e.basis)], ["Gross premium written", (e) => /^gross/.test(e.basis)], ["Other basis", (e) => !/^(net|gross)/.test(e.basis)]].map(([l, f]) => [l, es.filter((e) => typeof e.prem === "number" && f(e)).sort(byPrem)]).concat([["No separate figure", es.filter((e) => typeof e.prem !== "number")]]).filter(([, a]) => a.length);
   const why = (e) => [e.pnote ? `${e.pnote[0].toUpperCase()}${e.pnote.slice(1)}.`.replace(/\.\.$/, ".") : "", e.md].filter(Boolean).join(" ");
 
+  // What one company does in the line, place or business model being viewed.
+  function connectionCard() {
+    const [f, t] = kindOf(st.sel) === "f" ? [st.sel, st.from] : [st.from, st.sel], c = connection(d, g, nameOf(f), t), box = h("section", "sb-conn"), top = h("div", "sb-row"), fn = nameOf(f), tn = nameOf(t);
+    const x = btn("sb-x", "×", () => { st.from = null; refresh(); }); x.setAttribute("aria-label", `Close the ${fn} and ${tn} connection`); top.append(h("h4", null, `${fn} · ${tn}`), x); box.append(top);
+    if (c.model !== undefined) { box.append(note(c.model)); return box; }
+    if (c.facts.length) { const dl = h("dl"); c.facts.forEach(([a, b]) => { const v = h("dd"); v.append(note(b)); dl.append(h("dt", null, a), v); }); box.append(dl); }
+    const bullets = (title, a) => { if (!a.length) return; box.append(h("h5", null, title)); const u = h("div", "sb-pts"); a.forEach((m) => u.append(note(m))); box.append(u); };
+    if (kindOf(t) === "l") { if (c.lines.length) { const tb = table([tn, "9M 2026 premium", "Change"], c.lines.map((e) => [[link(id("l", e.l), e.l === tn && g.kids[tn] ? `${tn} as a whole` : e.l), money(e), chg(e.chg)], why(e)])); tb.classList.add("num"); box.append(tb); } bullets("Remarks", c.remarks.map((m) => m.replace(/^\s*(-|\d+\.) /, ""))); return box; }
+    bullets(`From the ${fn} profile`, c.profile.map(([, m]) => m)); bullets("Remarks", c.remarks.map((m) => m.replace(/^\s*(-|\d+\.) /, "")));
+    if (c.lines.length) box.append(h("h5", null, `Lines naming ${tn}`), table(["Line", "Detail"], c.lines.map((e) => [[link(id("l", e.l)), note(why(e))]])));
+    bullets("Not known", c.unknown.map(([, m]) => m));
+    if (c.tagged) box.append(h("p", "sb-foot", `${tn} is recorded for ${c.tagged} of ${c.of} ${fn} lines, often for the company as a whole. Premium in those lines is not split by place.`));
+    return box;
+  }
   function company(n) {
     const f = d.firms[n], es = d.entries.filter((e) => e.f === n && passes(e, st.cuts)), out = [h("p", "sb-lead", f.one[0].toUpperCase() + f.one.slice(1))], model = d.models.find((m) => m.firms.includes(n));
     if (model) out.push(head("Business model"), chips([[id("m", model.name)]]));
@@ -336,7 +381,7 @@ export function createBrain(root, { isDark }) {
   function panel(sec) {
     const top = h("div", "sb-top"), body = h("div", "sb-body"), i = st.doc || st.sel, cmp = st.pins.length >= 2 && !st.doc && !st.sel, full = !st.doc && i && st.view === "full"; side.replaceChildren(top, body);
     grid.classList.toggle("wide", !!(full || st.doc));
-    if (st.pins.length) { const p = h("div", "sb-pins"); p.append(h("span", null, "Pinned")); st.pins.forEach((x) => { const c = h("span", `sb-chip k-${kindOf(x)}`); c.append(h("i"), nameOf(x)); const r = btn("", "×", () => pin(x)); r.setAttribute("aria-label", `Unpin ${nameOf(x)}`); c.append(r); p.append(c); }); if (st.pins.length >= 2 && !cmp) p.append(btn("ghost", "Compare", () => { st.hist.push({ sel: st.sel, doc: st.doc, view: st.view }); st.sel = st.doc = null; if (st.layout === "network") cam.home = true; refresh(); })); top.append(p); }
+    if (st.pins.length) { const p = h("div", "sb-pins"); p.append(h("span", null, "Pinned")); st.pins.forEach((x) => { const c = h("span", `sb-chip k-${kindOf(x)}`); c.append(h("i"), nameOf(x)); const r = btn("", "×", () => pin(x)); r.setAttribute("aria-label", `Unpin ${nameOf(x)}`); c.append(r); p.append(c); }); if (st.pins.length >= 2 && !cmp) p.append(btn("ghost", "Compare", () => { st.hist.push({ sel: st.sel, from: st.from, doc: st.doc, view: st.view }); st.sel = st.from = st.doc = null; if (st.layout === "network") cam.home = true; refresh(); })); top.append(p); }
     const row = h("div", "sb-row"), title = cmp ? "Comparison" : st.doc ? (kindOf(i) === "s" ? `Sources: ${nameOf(i)}` : nameOf(i)) : i ? nameOf(i) : "Library";
     if (st.hist.length) row.append(btn("ghost", "Back", back)); const tt = h("h3", null, title); if (i && kindOf(i) === "f") tt.append(h("span", null, d.firms[nameOf(i)].tk)); row.append(tt); top.append(row);
     if (i && !st.doc) {
@@ -346,6 +391,7 @@ export function createBrain(root, { isDark }) {
     if (st.doc) { const m = h("div", "sb-md"); renderNote(m, kindOf(i) === "s" ? d.sources[nameOf(i)] : d.comparison, go); body.append(m); }
     else if (full && kindOf(i) !== "m") { const m = h("div", "sb-md"), n = nameOf(i), k = kindOf(i); renderNote(m, k === "f" ? d.firms[n].md : k === "l" ? d.lines[n].md : d.places[n].md, go); body.append(m); }
     else body.append(...(cmp ? compare() : !i ? home() : kindOf(i) === "f" ? company(nameOf(i)) : kindOf(i) === "l" ? lineView(nameOf(i)) : topic(i)));
+    if (st.from && st.sel && !st.doc && !cmp) { body.prepend(connectionCard()); if (kindOf(st.sel) !== "f") [...body.querySelectorAll(":scope > .sb-tw td:first-child .sb-link")].filter((x) => x.textContent === nameOf(st.from)).forEach((x) => x.closest("tr").classList.add("sb-me")); }
     body.scrollTop = 0; if (sec) { const t = [...body.querySelectorAll("[data-sec]")].find((x) => x.dataset.sec.toLowerCase() === sec.toLowerCase()); if (t) { t.classList.add("sb-hit"); body.scrollTop = t.offsetTop - body.offsetTop - 8; } }
   }
 
@@ -360,7 +406,7 @@ export function createBrain(root, { isDark }) {
     return a;
   }
   function drop() { list.replaceChildren(...hits.map((x, i) => { const o = h("div", `sb-opt k-${kindOf(x.id)}`); o.id = `sbo${i}`; o.setAttribute("role", "option"); o.setAttribute("aria-selected", String(i === at)); o.append(h("i"), h("strong", null, nameOf(x.id)), h("span", null, x.sub)); o.addEventListener("pointerdown", (e) => { e.preventDefault(); take(x); }); return o; })); if (!hits.length && inp.value.trim()) list.append(h("div", "sb-none", "No match in the library")); const open = !!inp.value.trim(); list.classList.toggle("hidden", !open); inp.setAttribute("aria-expanded", String(open)); at >= 0 ? inp.setAttribute("aria-activedescendant", `sbo${at}`) : inp.removeAttribute("aria-activedescendant"); }
-  function take(x) { inp.value = ""; hits = []; drop(); st.view = x.full ? "full" : "summary"; if (x.id === st.sel && !st.doc) refresh(); else select(x.id); }
+  function take(x) { inp.value = ""; hits = []; drop(); st.view = x.full ? "full" : "summary"; if (x.id === st.sel && !st.doc) { st.from = null; refresh(); } else select(x.id, null, true); }
   inp.addEventListener("input", () => { hits = searchFor(inp.value); at = hits.length ? 0 : -1; drop(); });
   inp.addEventListener("keydown", (e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (hits.length) at = (at + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length; drop(); } else if (e.key === "Enter" && hits[at]) { e.preventDefault(); take(hits[at]); } else if (e.key === "Escape") { inp.value = ""; hits = []; drop(); } });
   inp.addEventListener("blur", () => { list.classList.add("hidden"); inp.setAttribute("aria-expanded", "false"); }); inp.addEventListener("focus", () => { if (inp.value) drop(); });
@@ -373,11 +419,11 @@ export function createBrain(root, { isDark }) {
   }
   return {
     get data() { return d; },
-    setData(x) { d = x; g = buildGraph(d); pos = { network: networkLayout(g), planes: planeLayout(g) }; cur.clear(); Object.assign(st, { sel: null, doc: null, pins: [], hist: [] }); },
+    setData(x) { d = x; g = buildGraph(d); pos = { network: networkLayout(g), planes: planeLayout(g) }; cur.clear(); Object.assign(st, { sel: null, from: null, doc: null, pins: [], hist: [] }); },
     show() { if (d) refresh(); },
     command(raw) { // command line: a ticker or the name of a company, line or place opens it here
-      if (!d) return null; const q = raw.trim(), t = TICKER[q.toUpperCase()] || q.toUpperCase(), f = Object.keys(d.firms).find((k) => d.firms[k].tk === t); if (f) { select(id("f", f)); return f; }
-      if (q.length < 4 || /^(help|light)$/i.test(q)) return null; const x = searchFor(q).find((y) => !y.full); if (!x) return null; select(x.id); return nameOf(x.id);
+      if (!d) return null; const q = raw.trim(), t = TICKER[q.toUpperCase()] || q.toUpperCase(), f = Object.keys(d.firms).find((k) => d.firms[k].tk === t); if (f) { select(id("f", f), null, true); return f; }
+      if (q.length < 4 || /^(help|light)$/i.test(q)) return null; const x = searchFor(q).find((y) => !y.full); if (!x) return null; select(x.id, null, true); return nameOf(x.id);
     },
     select, pin, state: st,
   };
