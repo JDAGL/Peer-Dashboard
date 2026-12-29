@@ -68,7 +68,7 @@ const METRIC_CMD = { GPW: "gpwGrowth", GROWTH: "gpwGrowth", CR: "cr", LR: "lr", 
 const VIEW_CMD = { Q: "Quarterly", QTR: "Quarterly", QUARTERLY: "Quarterly", YTD: "YTD", TTM: "TTM", FY: "Annual", ANNUAL: "Annual" };
 export function runCommand(raw, api) { // returns the message to show
   const c = raw.trim().toUpperCase(); if (!c) return "";
-  if (c === "HELP" || c === "?") return `Tickers (CB) · ${Object.keys(METRIC_CMD).filter((k) => k !== "GROWTH").join(" ")} · Q YTD TTM FY · 1–${api.tabs().length} for tabs · LIGHT`;
+  if (c === "HELP" || c === "?") return `Tickers (CB) · ${Object.keys(METRIC_CMD).filter((k) => k !== "GROWTH").join(" ")} · Q YTD TTM FY · 1–${api.tabs().length} for tabs · HOME · LIGHT`;
   if (c === "LIGHT") { api.light(); return ""; }
   if (/^\d{1,2}$/.test(c)) return api.tabs()[c - 1] ? api.showTab(+c - 1) : `No tab ${c}`;
   if (VIEW_CMD[c]) return api.view(VIEW_CMD[c]);

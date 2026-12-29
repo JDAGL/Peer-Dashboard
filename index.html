@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Performance Benchmarking · Ascot Strategy &amp; Corp Dev</title>
+<title>Ascot Strategy &amp; Corp Dev</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;700&family=IBM+Plex+Sans+Condensed:wght@400;600;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -20,7 +20,6 @@
   .brand-logo { height:58px; width:auto; flex:none; display:block; }
   .brand-text { border-left:2px solid var(--line); padding-left:22px; }
   .brand-team { font-size:30px; font-weight:700; color:var(--navy); margin:0; line-height:1.1; letter-spacing:-0.3px; }
-  .brand-title { font-size:13px; font-weight:600; letter-spacing:2.2px; text-transform:uppercase; color:#6b6a72; margin:5px 0 0; }
   header { padding-bottom:16px; position:relative; }
   header::after { content:""; position:absolute; left:0; right:0; bottom:0; height:5px; background:var(--stripes); }
   .team-foot { margin:40px 0 0; padding:14px 0 4px; border-top:1px solid var(--line); display:flex; align-items:center; gap:12px; font-size:12px; color:#6b6a72; }
@@ -47,6 +46,14 @@
   nav button { background:none; border:0; border-bottom:3px solid transparent; padding:8px 4px; margin-right:20px; color:#555; font-weight:bold; }
   nav button.on { color:var(--navy); border-color:var(--magenta); }
   .sub { color:#555; font-size:14px; margin:0 0 16px; }
+  /* Home */
+  #homeLink { cursor:pointer; }
+  .home-title { font-size:30px; color:var(--navy); margin:6px 0; } .home-sub { font-size:17px; line-height:1.5; color:#444; margin:0; }
+  .home-group { font-size:16px; font-weight:600; color:#6b6a72; margin:26px 0 10px; padding-top:12px; border-top:1px solid var(--line); }
+  .home-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; } @media (max-width:1399px) { .home-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } } @media (max-width:700px) { .home-grid { grid-template-columns:minmax(0,1fr); } }
+  .home-btn { display:flex; align-items:center; justify-content:space-between; gap:16px; text-align:left; min-height:128px; padding:18px 20px; background:#fff; border:1px solid #c9c9d6; border-left:6px solid var(--navy); color:#1c1c2b; }
+  .home-btn b { display:block; font-size:22px; color:var(--navy); margin-bottom:6px; } .home-desc { font-size:16px; line-height:1.45; } .home-arrow { font-size:34px; line-height:1; color:var(--navy); }
+  .home-btn:hover { background:#e8f3fc; border-color:var(--navy); } .home-btn:focus-visible, #homeLink:focus-visible { outline:3px solid #04acf5; outline-offset:2px; }
 
   .controls { display:flex; flex-wrap:wrap; align-items:center; gap:14px; margin-bottom:16px; font-size:14px; }
   .toggle { display:inline-flex; border:1px solid var(--navy); }
@@ -198,7 +205,7 @@
   #loginForm { width:440px; padding:0 32px 32px; box-shadow:0 10px 30px rgba(35,33,94,0.10); }
   #loginForm::before { content:""; display:block; height:6px; margin:0 -32px 28px; background:var(--stripes); }
   #loginForm .brand { margin-bottom:28px; flex-direction:column; align-items:flex-start; gap:14px; } #loginForm .brand-logo { height:48px; }
-  #loginForm .brand-text { border-left:0; padding-left:0; } #loginForm .brand-team { font-size:26px; white-space:nowrap; } #loginForm .brand-title { font-size:11px; letter-spacing:1.8px; }
+  #loginForm .brand-text { border-left:0; padding-left:0; } #loginForm .brand-team { font-size:26px; white-space:nowrap; }
   /* ---------- Interface polish: corners, hover, press, focus, busy ---------- */
   :root { --r:6px; --hover:#eeedf7; --ring:#04acf5; }
   .primary, .ghost, .card, .viz-card, .tile, .empty, .tablewrap, .recap-stage, .picker summary, .picker-body, .picker-actions button, .viz-tip, #loginForm,
@@ -241,7 +248,7 @@
 
 <div id="login" class="hidden">
   <form id="loginForm">
-    <div class="brand login-brand"><svg class="brand-logo" viewBox="0 0 292 96" role="img" aria-label="Ascot"><rect x="0" y="0" width="96" height="11" fill="#eb1b2b"/><rect x="0" y="11" width="96" height="8" fill="#f3008d"/><rect x="0" y="19" width="96" height="17" fill="#944499"/><rect x="0" y="36" width="96" height="12" fill="#124d9d"/><rect x="0" y="48" width="96" height="15" fill="#04acf5"/><rect x="0" y="63" width="96" height="14" fill="#7bc145"/><rect x="0" y="77" width="96" height="7" fill="#077f5c"/><rect x="0" y="84" width="96" height="4" fill="#f8b832"/><rect x="0" y="88" width="96" height="8" fill="#f5ae56"/><rect x="96" y="0" width="196" height="96" fill="#272169"/><text x="194" y="62" text-anchor="middle" fill="#fff" font-family="Montserrat, Arial, sans-serif" font-size="50" font-weight="500" letter-spacing="-0.5">ascot</text></svg><div class="brand-text"><p class="brand-team">Strategy &amp; Corp Dev</p><p class="brand-title">Performance Benchmarking</p></div></div>
+    <div class="brand login-brand"><svg class="brand-logo" viewBox="0 0 292 96" role="img" aria-label="Ascot"><rect x="0" y="0" width="96" height="11" fill="#eb1b2b"/><rect x="0" y="11" width="96" height="8" fill="#f3008d"/><rect x="0" y="19" width="96" height="17" fill="#944499"/><rect x="0" y="36" width="96" height="12" fill="#124d9d"/><rect x="0" y="48" width="96" height="15" fill="#04acf5"/><rect x="0" y="63" width="96" height="14" fill="#7bc145"/><rect x="0" y="77" width="96" height="7" fill="#077f5c"/><rect x="0" y="84" width="96" height="4" fill="#f8b832"/><rect x="0" y="88" width="96" height="8" fill="#f5ae56"/><rect x="96" y="0" width="196" height="96" fill="#272169"/><text x="194" y="62" text-anchor="middle" fill="#fff" font-family="Montserrat, Arial, sans-serif" font-size="50" font-weight="500" letter-spacing="-0.5">ascot</text></svg><div class="brand-text"><p class="brand-team">Strategy &amp; Corp Dev</p></div></div>
     <label>Email <input type="email" id="email" required autocomplete="username"></label>
     <label>Password <input type="password" id="password" required autocomplete="current-password"></label>
     <button class="primary busy-btn" type="submit" id="signin"><span class="idle">Sign in</span><span class="busy">Signing in…</span></button>
@@ -251,12 +258,13 @@
 
 <div id="app" class="hidden">
   <header>
-    <div class="brand"><svg class="brand-logo" viewBox="0 0 292 96" role="img" aria-label="Ascot"><rect x="0" y="0" width="96" height="11" fill="#eb1b2b"/><rect x="0" y="11" width="96" height="8" fill="#f3008d"/><rect x="0" y="19" width="96" height="17" fill="#944499"/><rect x="0" y="36" width="96" height="12" fill="#124d9d"/><rect x="0" y="48" width="96" height="15" fill="#04acf5"/><rect x="0" y="63" width="96" height="14" fill="#7bc145"/><rect x="0" y="77" width="96" height="7" fill="#077f5c"/><rect x="0" y="84" width="96" height="4" fill="#f8b832"/><rect x="0" y="88" width="96" height="8" fill="#f5ae56"/><rect x="96" y="0" width="196" height="96" fill="#272169"/><text x="194" y="62" text-anchor="middle" fill="#fff" font-family="Montserrat, Arial, sans-serif" font-size="50" font-weight="500" letter-spacing="-0.5">ascot</text></svg><div class="brand-text"><p class="brand-team">Strategy &amp; Corp Dev</p><p class="brand-title">Performance Benchmarking</p></div></div>
+    <div class="brand" id="homeLink" role="button" tabindex="0" aria-label="Ascot Strategy &amp; Corp Dev: go to Home"><svg class="brand-logo" viewBox="0 0 292 96" role="img" aria-label="Ascot"><rect x="0" y="0" width="96" height="11" fill="#eb1b2b"/><rect x="0" y="11" width="96" height="8" fill="#f3008d"/><rect x="0" y="19" width="96" height="17" fill="#944499"/><rect x="0" y="36" width="96" height="12" fill="#124d9d"/><rect x="0" y="48" width="96" height="15" fill="#04acf5"/><rect x="0" y="63" width="96" height="14" fill="#7bc145"/><rect x="0" y="77" width="96" height="7" fill="#077f5c"/><rect x="0" y="84" width="96" height="4" fill="#f8b832"/><rect x="0" y="88" width="96" height="8" fill="#f5ae56"/><rect x="96" y="0" width="196" height="96" fill="#272169"/><text x="194" y="62" text-anchor="middle" fill="#fff" font-family="Montserrat, Arial, sans-serif" font-size="50" font-weight="500" letter-spacing="-0.5">ascot</text></svg><div class="brand-text"><p class="brand-team">Strategy &amp; Corp Dev</p></div></div>
     <form class="tm-only" id="cmd"><label for="cmdIn">&gt;</label><input id="cmdIn" autocomplete="off" spellcheck="false" aria-label="Command line" placeholder="Ticker (CB), metric (ROE), view (TTM) or HELP"><span id="cmdMsg" role="status"></span><button type="submit">GO</button></form>
     <div class="head-right"><span class="user" id="who"></span><button class="ghost" id="lookBtn" type="button"></button><button class="ghost" id="signout">Sign out</button></div>
   </header>
   <nav id="tabs">
-    <button data-tab="dash" class="on">Results Snapshot</button>
+    <button data-tab="home" class="on">Home</button>
+    <button data-tab="dash">Results Snapshot</button>
     <button data-tab="charts">Snapshot Charts</button>
     <button data-tab="recap">Quarter in Review</button>
     <button data-tab="univ">P&amp;C Universe</button>
@@ -269,7 +277,31 @@
     <button data-tab="upload" id="uploadTab" class="hidden">Upload data</button>
   </nav>
 
-  <section id="dash">
+  <section id="home">
+    <h1 class="home-title">Ascot Strategy &amp; Corp Dev</h1>
+    <p class="home-sub">Compare results, capital and strategy across specialty property and casualty insurers. Select a page to begin.</p>
+    <h2 class="home-group">Overview</h2>
+    <div class="home-grid">
+      <button type="button" class="home-btn" data-go="dash"><span><b>Results Snapshot</b><span class="home-desc">Compare every company side by side on growth, combined ratio and return on equity, with rankings.</span></span><span class="home-arrow" aria-hidden="true">›</span></button>
+      <button type="button" class="home-btn" data-go="recap"><span><b>Quarter in Review</b><span class="home-desc">Step through the period one measure at a time, in presentation format.</span></span><span class="home-arrow" aria-hidden="true">›</span></button>
+      <button type="button" class="home-btn" data-go="univ"><span><b>P&amp;C Universe</b><span class="home-desc">See growth and profitability trends for all companies combined, and by group.</span></span><span class="home-arrow" aria-hidden="true">›</span></button>
+      <button type="button" class="home-btn" data-go="charts"><span><b>Snapshot Charts</b><span class="home-desc">Chart any measure, choose the companies and follow it over time.</span></span><span class="home-arrow" aria-hidden="true">›</span></button>
+    </div>
+    <h2 class="home-group">Performance detail</h2>
+    <div class="home-grid">
+      <button type="button" class="home-btn" data-go="uw"><span><b>Underwriting Detail</b><span class="home-desc">Break down each combined ratio into losses, catastrophes, prior-year reserves and expenses.</span></span><span class="home-arrow" aria-hidden="true">›</span></button>
+      <button type="button" class="home-btn" data-go="reserving"><span><b>Reserving Detail</b><span class="home-desc">See which companies are releasing reserves from prior years and which are adding to them.</span></span><span class="home-arrow" aria-hidden="true">›</span></button>
+      <button type="button" class="home-btn" data-go="capstr"><span><b>Capital</b><span class="home-desc">Compare debt, equity, book value per share, dividends, buybacks and acquisitions.</span></span><span class="home-arrow" aria-hidden="true">›</span></button>
+      <button type="button" class="home-btn" data-go="capital"><span><b>Returns</b><span class="home-desc">See how much return on equity comes from underwriting, investments and leverage.</span></span><span class="home-arrow" aria-hidden="true">›</span></button>
+    </div>
+    <h2 class="home-group">Company reference</h2>
+    <div class="home-grid">
+      <button type="button" class="home-btn" data-go="invacc"><span><b>Investment Accounting</b><span class="home-desc">See each company's portfolio mix and how changes in value reach its financial statements.</span></span><span class="home-arrow" aria-hidden="true">›</span></button>
+      <button type="button" class="home-btn hidden" id="homeBrain" data-go="brain"><span><b>Market Map</b><span class="home-desc">Search a company or line of business to see who writes it and which companies are most alike.</span></span><span class="home-arrow" aria-hidden="true">›</span></button>
+    </div>
+  </section>
+
+  <section id="dash" class="hidden">
     <p class="sub" id="dataInfo"></p>
     <div id="noData" class="empty hidden">No data yet. Use <b>Upload data</b> to load the P&amp;C Financials Tracker workbook.</div>
     <div id="dashBody" class="hidden">
@@ -467,7 +499,7 @@ if (!cfg.SUPABASE_URL || !cfg.SUPABASE_PUBLISHABLE_KEY || cfg.SUPABASE_PUBLISHAB
 }
 const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_PUBLISHABLE_KEY);
 
-const state = { data: null, meta: null, isEditor: false, self: "", view: { type: "Quarterly", fy: null, q: null }, listing: "all", sort: null, parsed: null, tab: "dash", term: { metric: "cr", pick: null },
+const state = { data: null, meta: null, isEditor: false, self: "", view: { type: "Quarterly", fy: null, q: null }, listing: "all", sort: null, parsed: null, tab: "home", term: { metric: "cr", pick: null },
   charts: { metric: "cr", metricX: "gpwGrowth", picks: null, slots: {}, shape: "bars", hidden: [] },
   cap: null, capMeta: null, cst: { view: "q", asOf: null, cohort: "all", company: null, sort: null },
   sst: { asOf: null, cohort: "all", company: null, sort: null },
@@ -520,7 +552,7 @@ async function loadData() {
   $("invEmpty").classList.toggle("hidden", !!state.inv); $("invBody").classList.toggle("hidden", !state.inv);
   if (state.tab === "invacc") renderInvTab();
   // market map: the tab shows once a library is published; the file itself is fetched when the tab is first opened
-  state.lbRow = list.find((r) => r.kind === "library") || null; $("brainTab").classList.toggle("hidden", !state.lbRow); $("brainInfo").textContent = state.lbRow ? info(state.lbRow) : "";
+  state.lbRow = list.find((r) => r.kind === "library") || null; ["brainTab", "homeBrain"].forEach((id) => $(id).classList.toggle("hidden", !state.lbRow)); $("brainInfo").textContent = state.lbRow ? info(state.lbRow) : "";
   if (state.tab === "brain") renderBrainTab();
   // context notes for Quarter in Review (shared settings row; editors write it)
   { const { data: nrow } = await sb.from("dash_settings").select("value").eq("key", "recap_notes").maybeSingle(); state.notes = nrow?.value || {}; }
@@ -982,11 +1014,17 @@ async function renderBrainTab() {
 }
 
 // ---------- Tabs and login ----------
-$("tabs").addEventListener("click", (e) => { const t = e.target.dataset.tab; if (t) showTab(t); });
+$("tabs").addEventListener("click", (e) => { const t = e.target.dataset.tab; if (t) goTab(t); });
+$("home").addEventListener("click", (e) => { const t = e.target.closest("[data-go]")?.dataset.go; if (t) goTab(t); });
+$("homeLink").addEventListener("click", () => goTab("home"));
+$("homeLink").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goTab("home"); } });
+// Moving between pages adds a browser history step, so the Back button returns to the page before instead of leaving the site.
+function goTab(t) { if (t !== state.tab) history.pushState({ tab: t }, ""); showTab(t); window.scrollTo(0, 0); }
+window.addEventListener("popstate", (e) => { if (started) { showTab(e.state?.tab || "home"); window.scrollTo(0, 0); } });
 function showTab(t) {
   state.tab = t; document.documentElement.dataset.tab = t;
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
-  ["dash", "charts", "recap", "univ", "uw", "reserving", "capstr", "capital", "invacc", "brain", "upload"].forEach((id) => $(id).classList.toggle("hidden", t !== id));
+  ["home", "dash", "charts", "recap", "univ", "uw", "reserving", "capstr", "capital", "invacc", "brain", "upload"].forEach((id) => $(id).classList.toggle("hidden", t !== id));
   if (t === "dash" && state.data) { renderControls(); render(); }
   if (t === "charts" && state.data) renderChartsTab();
   if (t === "capital") renderCapitalTab();
@@ -1009,14 +1047,15 @@ $("cmd").addEventListener("submit", (e) => {
   e.preventDefault(); const raw = $("cmdIn").value; $("cmdIn").value = "";
   if (state.tab === "brain") { const got = brain?.command(raw); if (got) { $("cmdMsg").textContent = got; return; } }
   if (!state.data) { $("cmdMsg").textContent = "No data loaded yet"; return; }
-  const tabs = () => [...document.querySelectorAll("#tabs button:not(.hidden)")];
+  if (raw.trim().toUpperCase() === "HOME") { $("cmdMsg").textContent = ""; goTab("home"); return; }
+  const tabs = () => [...document.querySelectorAll("#tabs button:not(.hidden):not([data-tab=home])")]; // Home has no number
   $("cmdMsg").textContent = runCommand(raw, {
     tabs, light: () => setLook(false),
-    showTab: (i) => { showTab(tabs()[i].dataset.tab); window.scrollTo(0, 0); return ""; },
-    view: (type) => { if (state.tab === "reserving" || state.tab === "invacc" || state.tab === "brain" || state.tab === "upload") return "This tab has no view setting"; state.view.type = type; showTab(state.tab); return ""; },
+    showTab: (i) => { goTab(tabs()[i].dataset.tab); return ""; },
+    view: (type) => { if (["home", "reserving", "invacc", "brain", "upload"].includes(state.tab)) return "This tab has no view setting"; state.view.type = type; showTab(state.tab); return ""; },
     hasCompany: (c) => c !== state.self && state.data.companies.some((x) => x.ticker === c),
-    company: (c) => { if (LONDON.has(c) ? state.listing === "us" : state.listing === "london") state.listing = "all"; state.term.pick = c; showTab("dash"); return `${state.data.companies.find((x) => x.ticker === c).name} added to trend`; },
-    metric: (k, name) => { const m = METRICS.find((x) => x.key === k); state.term.metric = k; state.sort = { key: k, dir: m.better === "high" ? -1 : 1 }; showTab("dash"); return `Sorted by ${name}`; },
+    company: (c) => { if (LONDON.has(c) ? state.listing === "us" : state.listing === "london") state.listing = "all"; state.term.pick = c; goTab("dash"); return `${state.data.companies.find((x) => x.ticker === c).name} added to trend`; },
+    metric: (k, name) => { const m = METRICS.find((x) => x.key === k); state.term.metric = k; state.sort = { key: k, dir: m.better === "high" ? -1 : 1 }; goTab("dash"); return `Sorted by ${name}`; },
   });
 });
 let sideTimer; window.addEventListener("resize", () => { clearTimeout(sideTimer); sideTimer = setTimeout(() => { if (state.tab === "dash" && state.data && isTerm()) render(); }, 200); });
@@ -1026,7 +1065,7 @@ async function show(session) {
   if (!session) { started = false; $("app").classList.add("hidden"); $("login").classList.remove("hidden"); return; }
   $("login").classList.add("hidden"); $("app").classList.remove("hidden");
   $("who").textContent = session.user.email;
-  if (started) return; started = true;
+  if (started) return; started = true; showTab("home");
   const { data: ed } = await sb.from("dash_editors").select("user_id").eq("user_id", session.user.id).maybeSingle();
   state.isEditor = !!ed; $("uploadTab").classList.toggle("hidden", !state.isEditor);
   await loadData();

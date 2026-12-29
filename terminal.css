@@ -18,7 +18,6 @@ html.term header .brand { gap:0; }
 html.term header .brand-logo { height:34px; }
 html.term header .brand-text { border:0; padding:0 14px; }
 html.term header .brand-team { font-size:12px; letter-spacing:0; color:var(--tw); text-transform:uppercase; white-space:nowrap; }
-html.term header .brand-title { display:none; }
 html.term #cmd { display:flex !important; flex:1; min-width:120px; background:#121216; }
 #cmd label { display:flex; align-items:center; padding-left:12px; color:var(--td); }
 #cmd input { flex:1; min-width:0; background:none; border:0; outline:none; padding:0 8px; font-weight:700; font-size:14px; text-transform:uppercase; color:#ffa028; }
@@ -175,7 +174,15 @@ html.term[data-tab="charts"] :is(span,i)[style*="rgb(237, 161, 0)"] { background
 
 /* login */
 html.term #login { background:#000; } html.term #loginForm { background:var(--tp); border:1px solid var(--line); box-shadow:none; }
-html.term #loginForm .brand-team { font-family:inherit; color:var(--tw); font-size:22px; } html.term #loginForm .brand-title { color:#ffa028; }
+html.term #loginForm .brand-team { font-family:inherit; color:var(--tw); font-size:22px; }
 html.term #loginForm label { color:#ffa028; font-size:12px; } html.term #loginForm input { padding:8px !important; }
 html.term #dupontShapes .viz-key[style*="179, 38, 30"] { background:#ff5449 !important; }
 html.term #dupontShapes g.viz-hit:hover .dp-tile, html.term #dupontShapes g.viz-hit:focus-visible .dp-tile { stroke:#ffa028; stroke-width:1.5; }
+
+/* Home */
+html.term nav button[data-tab="home"] { counter-increment:none; } html.term nav button[data-tab="home"]::before { content:none; }
+html.term #home { padding:14px 16px; font-family:"IBM Plex Sans Condensed","Arial Narrow",Arial,sans-serif; }
+html.term .home-title { color:var(--tw); } html.term .home-sub { color:#c9c9c4; } html.term .home-group { color:var(--td); }
+html.term .home-btn { background:#121216; border-color:#3a3a40; border-left-color:#ffa028; color:#e4e4de; }
+html.term .home-btn b, html.term .home-arrow { color:#ffa028; }
+html.term .home-btn:hover { background:var(--hover); border-color:#ffa028; }
