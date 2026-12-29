@@ -19,6 +19,8 @@ const ALIAS = {
 };
 const TICKER = { FIHL: "PLGO" }; // site ticker to library ticker
 
+const WITHIN = { California: "United States", Florida: "United States", Texas: "United States" }; // places that sit inside a larger place
+
 // ---------- Library ----------
 export const isLibrary = (d) => d?.kind === "library";
 export function parseLibrary(txt, fileName = "") {
@@ -36,9 +38,10 @@ export function buildGraph(d) {
   const nodes = [], ix = {}, edges = [], add = (k, n, x) => { const i = id(k, n); ix[i] = { id: i, k, n, ...x }; nodes.push(ix[i]); };
   d.models.forEach((m) => add("m", m.name)); d.models.forEach((m) => m.firms.forEach((f) => add("f", f, { model: m.name })));
   Object.keys(d.firms).forEach((f) => { if (!ix[id("f", f)]) add("f", f); });
-  Object.entries(d.lines).forEach(([n, l]) => add("l", n, { parent: l.parent })); Object.entries(d.places).forEach(([n, p]) => add("p", n, { view: p.view }));
+  Object.entries(d.lines).forEach(([n, l]) => add("l", n, { parent: l.parent })); const spots = Object.keys(d.places), within = (n) => (d.places[WITHIN[n]] ? WITHIN[n] : null), top = spots.filter((n) => !within(n)).sort((a, b) => (b === "United States") - (a === "United States"));
+  top.flatMap((n) => [n, ...spots.filter((x) => within(x) === n)]).forEach((n) => add("p", n, { view: d.places[n].view, parent: within(n) }));
   d.entries.forEach((e) => edges.push({ a: id("f", e.f), b: id("l", e.l), k: "entry", e, firm: typeof e.prem === "number" }));
-  nodes.filter((n) => n.parent).forEach((n) => edges.push({ a: id("l", n.parent), b: n.id, k: "tree", firm: true }));
+  nodes.filter((n) => n.parent).forEach((n) => edges.push({ a: id(n.k, n.parent), b: n.id, k: n.k === "p" ? "area" : "tree", firm: true }));
   d.models.forEach((m) => m.firms.forEach((f) => edges.push({ a: id("m", m.name), b: id("f", f), k: "model", firm: true })));
   Object.entries(d.places).forEach(([n, p]) => Object.keys(p.links).forEach((f) => edges.push({ a: id("f", f), b: id("p", n), k: p.view, firm: true })));
   const seen = new Set(); d.rivals.forEach(([a, b]) => { const key = [a, b].sort().join("|"); if (!seen.has(key)) { seen.add(key); edges.push({ a: id("f", a), b: id("f", b), k: "rival", firm: true }); } });
@@ -84,7 +87,7 @@ export function connection(d, g, f, topic) {
 function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; }
 function networkLayout(g) {
   const r = rng(7), N = g.nodes, P = N.map(() => { const u = r() * 2 - 1, t = r() * 6.283, s = Math.sqrt(1 - u * u); return [s * Math.cos(t), s * Math.sin(t), u]; }), at = new Map(N.map((n, i) => [n.id, i]));
-  const rest = { entry: 0.75, tree: 0.3, model: 0.35, risk: 0.9, written: 0.9 }, pull = { entry: 0.012, tree: 0.12, model: 0.09, risk: 0.012, written: 0.012 };
+  const rest = { entry: 0.75, tree: 0.3, area: 0.28, model: 0.35, risk: 0.9, written: 0.9 }, pull = { entry: 0.012, tree: 0.12, area: 0.16, model: 0.09, risk: 0.012, written: 0.012 };
   for (let it = 0; it < 320; it++) {
     const cool = 1 - it / 340, F = P.map((p) => p.map((v) => -v * 0.012));
     for (let i = 0; i < N.length; i++) for (let j = i + 1; j < N.length; j++) { const v = [0, 1, 2].map((c) => P[i][c] - P[j][c]), q = v[0] ** 2 + v[1] ** 2 + v[2] ** 2 + 0.01, f = 0.0065 / q; for (let c = 0; c < 3; c++) { F[i][c] += v[c] * f; F[j][c] -= v[c] * f; } }
@@ -101,7 +104,7 @@ function planeLayout(g) {
   of("m").forEach((n) => { const fs = F.filter((f) => f.model === n.n), a = fs.reduce((s, f) => s + ang[f.id], 0) / (fs.length || 1); put(n, a, 0.55, y.m); });
   const kids = of("l").filter((n) => n.parent); kids.forEach((n, i) => { ang[n.id] = (i / kids.length) * 6.283; put(n, ang[n.id], 1.06, y.l); });
   of("l").filter((n) => !n.parent).forEach((n) => { const c = kids.filter((k) => k.parent === n.n); put(n, c.reduce((s, k) => s + ang[k.id], 0) / (c.length || 1), 0.55, y.l); });
-  const pl = of("p"); pl.forEach((n, i) => put(n, (i / pl.length) * 6.283, 0.55, y.p));
+  const pl = of("p"), main = pl.filter((n) => !n.parent); main.forEach((n, i) => { ang[n.n] = (i / main.length) * 6.283; put(n, ang[n.n], 0.36, y.p); }); pl.filter((n) => n.parent).forEach((n, i, a) => put(n, ang[n.parent] + (i - (a.length - 1) / 2) * 0.42, 0.62, y.p));
   return out;
 }
 
@@ -140,7 +143,7 @@ export function renderNote(box, md, go) {
 // ---------- Tab ----------
 const DARK = { bg: "#05060a", ink: "#f4f4f0", dim: "#98989f", f: "#04acf5", l: "#ffa028", m: "#c58cff", p: "#2fd98a", rival: "#ff5f8f", plane: "rgba(255,255,255,.035)", ring: "rgba(255,255,255,.13)", halo: "#05060a" };
 const LIGHT = { bg: "#fbfbfd", ink: "#1c1c2b", dim: "#6b6a72", f: "#0b6fb8", l: "#c26a00", m: "#7a3fc0", p: "#14804f", rival: "#c4245c", plane: "rgba(35,33,94,.035)", ring: "rgba(35,33,94,.16)", halo: "#fbfbfd" };
-const EDGE = { entry: "l", tree: "l", model: "m", risk: "p", written: "p", rival: "rival" };
+const EDGE = { entry: "l", tree: "l", area: "p", model: "m", risk: "p", written: "p", rival: "rival" };
 
 export function createBrain(root, { isDark }) {
   let d = null, g = null, pos = null, look = DARK, raf = 0, hl = null, vis = null, W = 0, H = 0, hover = null, drag = null, idle = 0, labels = [];
@@ -177,7 +180,7 @@ export function createBrain(root, { isDark }) {
   function pin(i) { st.pins = st.pins.includes(i) ? st.pins.filter((x) => x !== i) : [...st.pins, i].slice(-6); if (st.pins.length >= 2 && !st.sel && st.layout === "network") cam.home = true; refresh(); }
 
   function visible() { // nodes and edges left after the layer switches and cuts
-    const cut = Object.values(st.cuts).some(Boolean), E = g.edges.filter((e) => (e.k === "tree" ? st.layers.entry : st.layers[e.k]) && (!e.e || passes(e.e, st.cuts)));
+    const cut = Object.values(st.cuts).some(Boolean), E = g.edges.filter((e) => (e.k === "tree" ? st.layers.entry : e.k === "area" ? st.layers.risk : st.layers[e.k]) && (!e.e || passes(e.e, st.cuts)));
     const firms = cut ? new Set(d.entries.filter((e) => passes(e, st.cuts)).map((e) => id("f", e.f))) : null, on = new Set(), lines = new Set(E.filter((e) => e.k === "entry").map((e) => e.b));
     g.nodes.forEach((n) => { if (n.k === "f" ? !firms || firms.has(n.id) : n.k === "l" ? st.layers.entry && (lines.has(n.id) || (g.kids[n.n] || []).some((c) => lines.has(id("l", c)))) : n.k === "m" ? st.layers.model : st.layers[n.view]) on.add(n.id); });
     [st.sel, ...st.pins].forEach((i) => i && on.add(i));
@@ -197,9 +200,12 @@ export function createBrain(root, { isDark }) {
     if (!st.sel) return null;
     const s = st.sel, n = g.ix[s], fam = new Set([s]); let inner = [], outer = [];
     if (n.k === "l") { const kids = (g.kids[n.n] || []).map((c) => id("l", c)).filter((c) => vis.on.has(c)); inner = n.parent ? [id("l", n.parent)] : kids; kids.forEach((c) => fam.add(c)); outer = [...companiesIn(d, g, n.n, st.cuts).keys()].map((f) => id("f", f)); }
+    else if (n.k === "p" && (n.parent || g.kids[n.n])) { inner = (n.parent ? [id("p", n.parent)] : g.kids[n.n].map((c) => id("p", c))).filter((c) => vis.on.has(c)); outer = Object.keys(d.places[n.n].links).map((f) => id("f", f)).filter((f) => vis.on.has(f)); }
     else { const near = new Set(); vis.E.forEach((e) => { if (e.a === s) near.add(e.b); if (e.b === s) near.add(e.a); }); [...near].forEach((x) => (n.k === "f" ? (kindOf(x) === "l" || kindOf(x) === "f" ? outer : inner) : outer).push(x)); }
     const rank = new Map(g.nodes.map((x, i) => [x.id, i])); [inner, outer].forEach((a) => a.sort((x, y) => rank.get(x) - rank.get(y)));
-    const set = new Set([s, ...inner, ...outer]); return { centre: s, inner, outer, set, E: vis.E.filter((e) => set.has(e.a) && set.has(e.b) && (fam.has(e.a) || fam.has(e.b))) };
+    // around a company, states hang off their country and link to the company through it
+    const hang = n.k === "f" ? inner.filter((x) => g.ix[x].parent && inner.includes(id("p", g.ix[x].parent))) : []; inner = inner.filter((x) => !hang.includes(x));
+    const set = new Set([s, ...inner, ...outer, ...hang]); return { centre: s, inner, outer, hang, set, E: vis.E.filter((e) => !(e.k === "risk" && (hang.includes(e.a) || hang.includes(e.b))) && set.has(e.a) && set.has(e.b) && (fam.has(e.a) || fam.has(e.b) || e.k === "area")) };
   }
   const unit = () => Math.min(H * 0.42, W * 0.36), stretch = () => Math.max(0.7, Math.min(1.9, (W / 2 - 120) / unit()));
   function targets() {
@@ -209,12 +215,13 @@ export function createBrain(root, { isDark }) {
     if (hl.centre) out[hl.centre] = [0, 0, -0.1];
     if (hl.centre || hl.outer.length) ring(hl.inner, 0.5, -1.2); else ring(hl.inner, 0.7, -1.57);
     ring(hl.outer, hl.outer.length > 22 ? 1.06 : 0.98, -1.57 + 0.12);
+    (hl.hang || []).forEach((i, k, a) => { const p = out[id("p", g.ix[i].parent)], t = Math.atan2(p[1], p[0] / X) + (k - (a.length - 1) / 2) * 0.3; out[i] = [Math.cos(t) * 0.76 * X, Math.sin(t) * 0.76, -0.1]; });
     g.nodes.forEach((n) => { if (!out[n.id]) { const p = pos.network[n.id]; out[n.id] = [p[0] * 1.5 * X, p[1] * 1.35, p[2] * 0.4 + 1.3]; } });
     return out;
   }
 
   // ----- drawing -----
-  const size = (n) => (n.k === "l" ? (n.parent ? 4.6 : 9) : n.k === "f" ? 7 : n.k === "m" ? 7.5 : 6.5);
+  const size = (n) => (n.k === "p" && n.parent ? 4.4 : n.k === "p" && g.kids[n.n] ? 9 : n.k === "l" ? (n.parent ? 4.6 : 9) : n.k === "f" ? 7 : n.k === "m" ? 7.5 : 6.5);
   function frame(t) {
     raf = 0; if (!d || !root.isConnected || !cv.offsetParent) return;
     const T = targets(), k = still ? 1 : 0.11, r = window.devicePixelRatio || 1; let moving = 0;
@@ -234,8 +241,8 @@ export function createBrain(root, { isDark }) {
     const strong = focus ? new Set(focus.E) : null;
     const line = (e, a, w) => { const A = S.get(e.a), B = S.get(e.b); ctx.globalAlpha = a; ctx.strokeStyle = look[EDGE[e.k]]; ctx.lineWidth = w; ctx.setLineDash(e.firm ? [] : [3, 4]); ctx.beginPath(); ctx.moveTo(A.x, A.y); const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2, bend = planes ? 0 : 0.06; ctx.quadraticCurveTo(mx + (B.y - A.y) * bend, my - (B.x - A.x) * bend, B.x, B.y); ctx.stroke(); };
     const base = look === DARK ? 1 : 1.25;
-    vis.E.forEach((e) => { if (!strong || !strong.has(e)) line(e, (focus ? 0.035 : e.k === "tree" || e.k === "model" ? 0.38 : 0.13) * base, 1); });
-    if (focus) focus.E.forEach((e) => { const direct = !hl?.centre || e.a === hl.centre || e.b === hl.centre, path = st.from && direct && (e.a === st.from || e.b === st.from); line(e, path ? 1 : direct ? (st.from ? 0.42 : 0.62) : 0.2, path ? 3.4 : direct ? 1.4 : 1); }); ctx.setLineDash([]);
+    vis.E.forEach((e) => { if (!strong || !strong.has(e)) line(e, (focus ? 0.035 : e.k === "tree" || e.k === "area" || e.k === "model" ? 0.38 : 0.13) * base, 1); });
+    if (focus) focus.E.forEach((e) => { const direct = !hl?.centre || e.a === hl.centre || e.b === hl.centre, path = st.from && direct && (e.a === st.from || e.b === st.from); line(e, path ? 1 : e.k === "area" ? 0.6 : direct ? (st.from ? 0.42 : 0.62) : 0.2, path ? 3.4 : direct ? 1.4 : 1); }); ctx.setLineDash([]);
     if (hl && !still) hl.E.forEach((e, i) => { // signals running along the connections
       if (hl.centre && e.a !== hl.centre && e.b !== hl.centre) return; const out = !hl.centre || e.a === hl.centre, A = S.get(out ? e.a : e.b), B = S.get(out ? e.b : e.a), u = (t / 2600 + i * 0.137) % 1, bend = planes ? 0 : (out ? 1 : -1) * 0.06, qx = (A.x + B.x) / 2 + (B.y - A.y) * bend, qy = (A.y + B.y) / 2 - (B.x - A.x) * bend;
       const x = (1 - u) ** 2 * A.x + 2 * u * (1 - u) * qx + u * u * B.x, y = (1 - u) ** 2 * A.y + 2 * u * (1 - u) * qy + u * u * B.y; ctx.globalAlpha = Math.sin(u * Math.PI) * 0.9; ctx.fillStyle = look.ink; ctx.beginPath(); ctx.arc(x, y, 1.6, 0, 7); ctx.fill();
@@ -307,6 +314,9 @@ export function createBrain(root, { isDark }) {
   const money = (e) => (typeof e.prem === "number" ? `${usd(e.prem)}${e.basis ? ` ${e.basis.replace(" written", "")}` : ""}` : "No separate figure");
   const link = (i, t) => btn("sb-link", t || nameOf(i), () => select(i));
   const head = (t, n) => { const e = h("h4", null, t); if (n !== undefined) e.append(h("span", null, String(n))); return e; };
+  const isIn = (i) => kindOf(i) === "p" && g.ix[i].parent;
+  // Places as chips, with states on their own row under the country.
+  const placeChips = (a) => { const b = h("div", "sb-places"); a.filter(([i]) => !isIn(i) || !a.some(([x]) => nameOf(x) === g.ix[i].parent)).forEach(([i, t]) => { const row = h("div"), kids = a.filter(([x]) => isIn(x) === nameOf(i)); row.append(chips([[i, t]])); if (kids.length) { const k = chips(kids); k.classList.add("sb-within"); row.append(k); } b.append(row); }); return b; };
   const chips = (a) => { const b = h("div", "sb-chips"); a.forEach(([i, t]) => { const c = btn(`sb-chip k-${kindOf(i)}`, null, () => select(i)); c.append(h("i"), nameOf(i)); if (t) c.append(h("small", null, t)); b.append(c); }); return b; };
   const note = (md) => { const b = h("div", "sb-note"); renderNote(b, md, go); return b; };
   function table(heads, rows) { const w = h("div", "sb-tw"), t = h("table"), a = h("thead"), tr = h("tr"), b = h("tbody"); heads.forEach((x) => tr.append(h("th", null, x))); a.append(tr); rows.forEach(([cells, md]) => { const r = h("tr"); cells.forEach((c) => { const x = h("td"); x.append(c); r.append(x); }); b.append(r); if (md) { const r2 = h("tr", "sb-why"), x = h("td"); x.colSpan = heads.length; x.append(note(md)); r2.append(x); b.append(r2); } }); t.append(a, b); w.append(t); return w; }
@@ -335,7 +345,7 @@ export function createBrain(root, { isDark }) {
     out.push(head("Lines of business", es.length));
     Object.keys(d.lines).filter((l) => !d.lines[l].parent).forEach((p) => { const a = es.filter((e) => (d.lines[e.l].parent || e.l) === p); if (!a.length) return; const t = table([p, "9M 2026 premium", "Change"], a.sort((x, y) => (x.l === p ? -1 : y.l === p ? 1 : 0) || byPrem(x, y)).map((e) => [[link(id("l", e.l), e.l === p ? `${p}, reported as a whole` : e.l), money(e), chg(e.chg)], why(e)])); t.classList.add("num"); out.push(t); });
     out.push(h("p", "sb-foot", "Premium under Delegated and capital structures repeats premium shown in other lines."));
-    ["risk", "written"].forEach((v) => { const a = Object.entries(d.places).filter(([, p]) => p.view === v && p.links[n]).map(([k, p]) => [id("p", k), p.links[n].length > 60 ? "" : p.links[n]]); if (a.length) out.push(head(v === "risk" ? "Risk location" : "Place of writing"), chips(a)); });
+    ["risk", "written"].forEach((v) => { const a = g.nodes.filter((x) => x.k === "p" && x.view === v && d.places[x.n].links[n]).map((x) => [x.id, d.places[x.n].links[n].length > 60 ? "" : d.places[x.n].links[n]]); if (a.length) out.push(head(v === "risk" ? "Risk location" : "Place of writing"), placeChips(a)); if (a.some(([x]) => isIn(x))) out.push(h("p", "sb-foot", "State shares are part of the United States share. Measures can differ, so the profile gives the basis.")); });
     if (f.base) out.push(h("p", "sb-foot", `Firm based in ${f.base}.`));
     const names = d.rivals.filter(([a]) => a === n).map(([, b]) => [id("f", b)]), by = d.rivals.filter(([, b]) => b === n).map(([a]) => [id("f", a)]);
     if (names.length) out.push(head(`Competitors named by ${n}`, names.length), chips(names)); if (by.length) out.push(head(`Companies naming ${n} as a competitor`, by.length), chips(by));
@@ -359,7 +369,9 @@ export function createBrain(root, { isDark }) {
   function topic(i) {
     const n = nameOf(i), out = [];
     if (kindOf(i) === "m") { const m = d.models.find((x) => x.name === n); out.push(h("p", "sb-lead", m.note), head("Companies", m.firms.length), table(["Company", "Description"], m.firms.map((f) => [[link(id("f", f)), d.firms[f].short]])), h("p", "sb-foot", "Grouping is a reading of the filings, not a company disclosure.")); const p = h("p", "sb-foot"); p.append(btn("sb-link", "Open the full firm comparison", () => select(id("c", "Firm comparison")))); out.push(p); }
-    else { const p = d.places[n], a = Object.entries(p.links); out.push(h("p", "sb-lead", p.view === "risk" ? `Location of the insured risk: ${n}.` : `Place where the business is written: ${n}. The insured risk can sit elsewhere.`), head("Companies", a.length), table(["Company", p.view === "risk" ? "Share or amount" : "Role"], a.map(([f, v]) => [[link(id("f", f)), v]])), h("p", "sb-foot", "Shares use different bases. The full profile states the basis for each company.")); }
+    else { const p = d.places[n], a = Object.entries(p.links), up = g.ix[i].parent, kids = g.kids[n] || [];
+      if (up) { const q = h("p", "sb-path"); q.append(link(id("p", up)), ` › ${n}`); out.push(q); }
+      out.push(h("p", "sb-lead", p.view === "risk" ? `Location of the insured risk: ${n}.` : `Place where the business is written: ${n}. The insured risk can sit elsewhere.`), ...(kids.length ? [head("States inside", kids.length), chips(kids.map((k) => [id("p", k), String(Object.keys(d.places[k].links).length)])), h("p", "sb-foot", "States with a page in the library. Other states are in the full profile.")] : []), head("Companies", a.length), table(["Company", p.view === "risk" ? "Share or amount" : "Role"], a.map(([f, v]) => [[link(id("f", f)), v]])), h("p", "sb-foot", "Shares use different bases. The full profile states the basis for each company.")); }
     return out;
   }
   function compare() {
@@ -372,10 +384,10 @@ export function createBrain(root, { isDark }) {
     return out;
   }
   function home() {
-    const out = [h("p", "sb-lead", `${plural(Object.keys(d.firms).length, "company", "companies")}, ${Object.keys(d.lines).length} lines of business and ${Object.keys(d.places).length} places, connected. Select any item to see everything linked to it.`), head("Lines of business")];
+    const out = [h("p", "sb-lead", `${plural(Object.keys(d.firms).length, "company", "companies")}, ${Object.keys(d.lines).length} lines of business and ${g.nodes.filter((x) => x.k === "p" && !x.parent).length} places, connected. Select any item to see everything linked to it.`), head("Lines of business")];
     Object.keys(d.lines).filter((l) => !d.lines[l].parent).forEach((p) => { const b = h("details", "sb-tree"), s = h("summary", null, p); s.append(h("span", null, plural(companiesIn(d, g, p, st.cuts).size, "company", "companies"))); b.append(s, chips([[id("l", p), "all"], ...(g.kids[p] || []).map((k) => [id("l", k), String(companiesIn(d, g, k, st.cuts).size)])])); out.push(b); });
     out.push(head("Companies by business model")); d.models.forEach((m) => { const b = h("div", "sb-group"); b.append(link(id("m", m.name)), chips(m.firms.map((f) => [id("f", f)]).filter(([x]) => vis.on.has(x)))); out.push(b); });
-    ["risk", "written"].forEach((v) => out.push(head(v === "risk" ? "Risk location" : "Place of writing"), chips(Object.entries(d.places).filter(([, p]) => p.view === v).map(([k, p]) => [id("p", k), String(Object.keys(p.links).length)]))));
+    ["risk", "written"].forEach((v) => out.push(head(v === "risk" ? "Risk location" : "Place of writing"), placeChips(g.nodes.filter((x) => x.k === "p" && x.view === v).map((x) => [x.id, String(Object.keys(d.places[x.n].links).length)]))));
     return out;
   }
   function panel(sec) {
@@ -400,7 +412,7 @@ export function createBrain(root, { isDark }) {
   function searchFor(q) {
     q = q.trim().toLowerCase(); if (!q) return [];
     const score = (n) => { const nm = n.n.toLowerCase(), tk = n.k === "f" ? d.firms[n.n].tk.toLowerCase() : "", al = ALIAS[n.id] || ""; return tk === q || nm === q ? 0 : nm.startsWith(q) ? 1 : tk.startsWith(q) ? 2 : nm.split(/[\s,&-]+/).some((w) => w.startsWith(q)) || ` ${al}`.includes(` ${q}`) ? 3 : nm.includes(q) ? 4 : 9; };
-    const a = g.nodes.map((n) => [score(n), n]).filter(([s]) => s < 9).sort((x, y) => x[0] - y[0] || (x[1].parent ? 1 : 0) - (y[1].parent ? 1 : 0)).slice(0, 9).map(([, n]) => ({ id: n.id, sub: n.k === "f" ? `${d.firms[n.n].tk} · ${d.firms[n.n].short}` : n.k === "l" ? `${n.parent || "Main line"} · ${plural(companiesIn(d, g, n.n).size, "company", "companies")}` : KIND[n.k] }));
+    const a = g.nodes.map((n) => [score(n), n]).filter(([s]) => s < 9).sort((x, y) => x[0] - y[0] || (x[1].parent ? 1 : 0) - (y[1].parent ? 1 : 0)).slice(0, 9).map(([, n]) => ({ id: n.id, sub: n.k === "f" ? `${d.firms[n.n].tk} · ${d.firms[n.n].short}` : n.k === "l" ? `${n.parent || "Main line"} · ${plural(companiesIn(d, g, n.n).size, "company", "companies")}` : n.parent ? `${KIND[n.k]} · ${n.parent}` : KIND[n.k] }));
     if (q.length >= 3 && a.length < 9) { const seen = new Set(a.map((x) => x.id)); const text = (s) => s.replace(/\(\[\[Sources[^\]]*\]\]\)/g, "").replace(/\[\[(?:[A-Z][\w ]* - )?([^\]|#]*)[^\]|]*(?:\|([^\]]*))?\]\]/g, (_, x, y) => y || x).replace(/[*#|]+/g, " ").replace(/\s+/g, " ");
       for (const n of g.nodes) { if (a.length >= 12) break; const md = n.k === "f" ? d.firms[n.n].md : n.k === "l" ? d.lines[n.n].md : n.k === "p" ? d.places[n.n].md : ""; if (seen.has(n.id) || !md) continue; const t = text(md), k = t.toLowerCase().indexOf(q); if (k >= 0) a.push({ id: n.id, sub: `…${t.slice(Math.max(0, k - 30), k + q.length + 50).trim()}…`, full: true }); } }
     return a;
