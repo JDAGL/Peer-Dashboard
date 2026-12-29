@@ -99,7 +99,7 @@ export function captions(d, cohortLabel, perLab) {
 }
 
 // ---------- drawing ----------
-const W = 1600, H = 720, X0 = 110, X1 = 1500, Y0 = 70, Y1 = 600;
+const W = 1600, X0 = 110, X1 = 1500, Y0 = 60;
 function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v); if (parent) parent.appendChild(e); return e; }
 function niceStep(span) { const s0 = span / 5, mag = Math.pow(10, Math.floor(Math.log10(s0))); return [1, 2, 2.5, 5, 10].map((x) => x * mag).find((x) => x >= s0); }
 
@@ -153,6 +153,7 @@ export function renderRecap(container, ctx) {
   container.replaceChildren();
   const h = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
   const view = ctx.view, perLab = viewLabel(view), pk = periodKey(view);
+  let H = 720, Y1 = 650;   // set by fit(), so the chart fills the width and still fits the window
   const D = buildRecapData(ctx.data, ctx.cap, view, ctx.self);
   const cohortLabel = COHORTS.find((c) => c.key === SELF_COHORT).label;
   const steps = RECAP_MEASURES.flatMap((m) => [0, 1, 2].map((s) => ({ m, s })));
@@ -166,12 +167,13 @@ export function renderRecap(container, ctx) {
   const gGrid = el("g", {}, svg), gBars = el("g", {}, svg), gLines = el("g", {}, svg), gLab = el("g", {}, svg);
   const emptyNote = el("text", { x: W / 2, y: (Y0 + Y1) / 2, "text-anchor": "middle", fill: COL.muted, "font-size": 30, opacity: 0 }, svg); emptyNote.textContent = "Ascot data not loaded";
   const note = h("div", "recap-note hidden");
-  const foot = h("div", "recap-foot");
+  const bar = h("div", "recap-bar"), foot = h("div", "recap-foot"); // controls sit above the chart so they show without scrolling
   const btn = (txt, tipTxt) => { const b = h("button", "ghost", txt); b.title = tipTxt; return b; };
   const bBack = btn("◀ Back", "Previous step (←)"), bPlay = btn("▶ Play", "Play / pause (P)"), bNext = btn("Next ▶", "Next step (→ or space)"), bFull = btn("⛶ Present", "Full screen (F); Esc to leave");
   const counter = h("span", "recap-count"), legendEl = h("span", "recap-legend");
-  foot.append(bBack, bPlay, bNext, counter, legendEl, bFull);
-  stage.append(head, svg, note, foot);
+  bPlay.className = "primary recap-play";
+  bar.append(bPlay, bBack, bNext, counter, bFull); foot.append(legendEl);
+  stage.append(bar, head, svg, note, foot);
   container.append(stage);
 
   // persistent bar elements
@@ -208,7 +210,7 @@ export function renderRecap(container, ctx) {
       const lab = b.lab, txt = empty ? "n/a" : pct(lab?.v) + (lab?.lag ? "*" : isNum(lab?.v) && !lab.cnt ? "§" : lab?.half ? "†" : "") + (lab?.net ? "‡" : "");
       const above = !empty && isNum(lab?.v) && lab.v >= 0, stag = b.dense && b.i % 2 ? 15 : 0;
       let vy = empty ? y0 - (Y1 - Y0) * 0.35 - 10 : above ? Math.min(top, isNum(v2) ? y(v2) : top) - 8 - stag : top + hgt + 18 + stag, inside = false;
-      if (!empty && vy > Y1 + 6) { vy = Y1 - 10; inside = true; }
+      if (!empty && vy > Y1 + 10) { inside = top + hgt > Y1 - 6; vy = inside ? Y1 - 10 : Y1 + 10; } // inside the bar only if the bar reaches the edge
       if (!empty && vy < Y0 - 30) { vy = Y0 + 18 + stag; inside = true; }
       e.lv.setAttribute("x", x); e.lv.setAttribute("y", vy); e.lv.textContent = empty && to.step === 0 ? "" : txt; e.lv.setAttribute("opacity", op);
       e.lv.setAttribute("fill", inside ? "#fff" : COL.ink);
@@ -224,7 +226,7 @@ export function renderRecap(container, ctx) {
       const e = L[k], ln = b || a; if (!ln) { e.g.setAttribute("opacity", 0); continue; }
       const yy = y(ln.v), op = a && b ? 1 : b ? t : 1 - t;
       e.l.setAttribute("x1", X0 - 10); e.l.setAttribute("x2", X1 + 10); e.l.setAttribute("y1", yy); e.l.setAttribute("y2", yy); e.l.setAttribute("stroke-dasharray", ln.dash);
-      e.t.setAttribute("x", W - 6); e.t.setAttribute("y", yy + (k === "avg" ? 18 : -6)); e.t.textContent = `${ln.lab} ${pct(ln.v)}`;
+      e.t.setAttribute("x", W - 6); const other = to.lines.find((l) => l.k !== k && (l.k === "avg") !== (k === "avg")); const low = other ? ln.v < other.v || (ln.v === other.v && k === "avg") : k === "avg"; e.t.setAttribute("y", yy + (low ? 18 : -6)); e.t.textContent = `${ln.lab} ${pct(ln.v)}`;
       e.g.setAttribute("opacity", op);
     }
     emptyNote.setAttribute("opacity", to.step === 0 && Object.values(to.bars).some((b) => b.empty) ? t : 0);
@@ -284,10 +286,13 @@ export function renderRecap(container, ctx) {
     }
     legendEl.textContent = flags.join(" · ");
     counter.textContent = `${RECAP_MEASURES.indexOf(m) + 1}/${RECAP_MEASURES.length} ${m.label} · step ${s + 1} of 3`;
+    label();
   }
   const next = () => { if (idx < steps.length - 1) go(idx + 1); else stop(); };
-  const play = () => { playing = true; bPlay.textContent = "❚❚ Pause"; clearInterval(timer); timer = setInterval(next, 4500); };
-  const stop = () => { playing = false; bPlay.textContent = "▶ Play"; clearInterval(timer); };
+  const label = () => { bPlay.textContent = playing ? "❚❚ Pause" : idx === steps.length - 1 ? "↻ Replay" : "▶ Play"; };
+  // Play moves on at once, so the click visibly does something; from the last step it starts again.
+  const play = () => { playing = true; clearInterval(timer); timer = setInterval(next, 4500); if (idx === steps.length - 1) go(0); else next(); label(); };
+  const stop = () => { playing = false; clearInterval(timer); label(); };
   bBack.onclick = () => { stop(); go(idx - 1); };
   bNext.onclick = () => { stop(); next(); };
   bPlay.onclick = () => (playing ? stop() : play());
@@ -303,7 +308,17 @@ export function renderRecap(container, ctx) {
   document.removeEventListener("keydown", renderRecap._key || (() => {}));
   renderRecap._key = onKey; document.addEventListener("keydown", onKey);
   clearInterval(renderRecap._timer); renderRecap._stop = stop;
-  go(0, true);
+  // Chart height from the space left in the window; the width, and so the label size, stays the same.
+  const fit = () => {
+    const w = svg.clientWidth || 1400, full = document.fullscreenElement === stage;
+    const room = full ? svg.clientHeight : window.innerHeight - (svg.getBoundingClientRect().top + window.scrollY) - 48;
+    H = Math.round(Math.max(360, Math.min(full ? 1000 : 720, (room / w) * W))); Y1 = H - 70;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); emptyNote.setAttribute("y", (Y0 + Y1) / 2);
+  };
+  const refit = () => { if (container.isConnected && ctx.isActive() && stage.isConnected) { bFull.textContent = document.fullscreenElement === stage ? "✕ Exit" : "⛶ Present"; fit(); go(idx, true); } };
+  window.removeEventListener("resize", renderRecap._refit || (() => {})); document.removeEventListener("fullscreenchange", renderRecap._refit || (() => {}));
+  renderRecap._refit = refit; window.addEventListener("resize", refit); document.addEventListener("fullscreenchange", refit);
+  fit(); go(0, true);
 
   // ---------- context notes (editors) ----------
   if (ctx.isEditor) {
@@ -334,5 +349,5 @@ export function renderRecap(container, ctx) {
     det.append(save, msg);
     container.append(det);
   }
-  container.append(h("p", "legend", `Each measure plays in three steps: Ascot alone, Ascot within ${cohortLabel}, then Ascot within the Aggregate P&C universe. Rank 1 = best. Medians and means exclude Ascot. Figures are the same as Results Snapshot (and, for BVPS growth, the Capital tab's book value build). Keys: → or space next, ← back, P play/pause, F full screen.`));
+  container.append(h("p", "legend", `Each measure plays in three steps: Ascot alone, Ascot within ${cohortLabel}, then Ascot within the Aggregate P&C universe. Rank 1 = best. Medians and means exclude Ascot. Figures are the same as Results Snapshot (and, for BVPS growth, the Capital tab's book value build). Controls: Play runs through every step, Next and Back move one step, Present fills the screen. Keys: → or space next, ← back, P play/pause, F full screen.`));
 }

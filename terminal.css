@@ -139,6 +139,7 @@ html.term .tm-mon th { min-width:0; cursor:default; } html.term .tm-mon td { hei
 /* Quarter in Review */
 html.term .recap-title { color:#ffa028; } html.term .recap-sub, html.term .recap-count, html.term .recap-legend, html.term .recap-note-s { color:var(--td); }
 html.term .recap-big { color:#04acf5; } html.term .recap-cap { color:var(--tw); }
+html.term .recap-bar .recap-play { background:#0f7a43; color:#fff; } html.term .recap-count { color:var(--tw); }
 html.term .recap-note { background:#14181a; } html.term .recap-stage:fullscreen { background:#000; }
 
 /* narrower face in charts so long company names fit */

@@ -191,8 +191,10 @@
   .recap-stage:fullscreen .recap-note { font-size:18px; }
   .recap-note-h { font-weight:700; color:var(--navy); font-size:12px; text-transform:uppercase; letter-spacing:1px; } .recap-note-t { margin:3px 0; } .recap-note-s { font-size:12px; color:#52514e; }
   .recap-foot { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:8px; font-size:13px; }
-  .recap-foot .ghost { margin-left:0; }
-  .recap-count { color:#52514e; margin-left:6px; } .recap-legend { color:#898781; font-size:12px; flex:1; }
+  .recap-bar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:12px; padding-bottom:12px; border-bottom:1px solid var(--line); }
+  .recap-bar button { margin-left:0; min-height:44px; padding:0 18px; font-size:16px; } .recap-bar .recap-play { min-width:150px; font-size:19px; font-weight:700; } .recap-bar .ghost:last-child { margin-left:auto; }
+  .recap-stage:fullscreen .recap-bar { order:9; margin:10px 0 0; padding:0; border:0; }
+  .recap-count { color:#52514e; margin-left:6px; font-size:15px; } .recap-legend { color:#898781; font-size:12px; flex:1; }
   .recap-edit { max-width:900px; } .recap-edit-row { display:grid; grid-template-columns:170px 1fr 300px; gap:8px; align-items:start; margin:6px 0; font-size:13px; }
   .recap-edit-row textarea, .recap-edit-row input { width:100%; padding:6px; border:1px solid #c9c9d6; font:inherit; font-size:13px; box-sizing:border-box; }
 
