@@ -46,7 +46,11 @@ export function buildGraph(d) {
   Object.entries(d.places).forEach(([n, p]) => Object.keys(p.links).forEach((f) => edges.push({ a: id("f", f), b: id("p", n), k: p.view, firm: true })));
   const seen = new Set(); d.rivals.forEach(([a, b]) => { const key = [a, b].sort().join("|"); if (!seen.has(key)) { seen.add(key); edges.push({ a: id("f", a), b: id("f", b), k: "rival", firm: true }); } });
   const kids = {}; nodes.forEach((n) => { if (n.parent) (kids[n.parent] ||= []).push(n.n); });
-  return { nodes, ix, edges, kids };
+  // Companies linked to the ones with the most similar set of lines (share of lines in common, main lines included).
+  const F = Object.keys(d.firms), own = Object.fromEntries(F.map((f) => [f, new Set(d.entries.filter((e) => e.f === f).flatMap((e) => [e.l, d.lines[e.l].parent]).filter(Boolean))])), sim = [], used = new Set();
+  const like = (a, b) => { const both = [...own[a]].filter((l) => own[b].has(l)).length; return both / (own[a].size + own[b].size - both || 1); };
+  F.forEach((a) => F.filter((b) => b !== a).map((b) => [like(a, b), b]).sort((x, y) => y[0] - x[0]).slice(0, 3).forEach(([w, b]) => { const key = [a, b].sort().join("|"); if (!used.has(key)) { used.add(key); sim.push({ a: id("f", a), b: id("f", b), k: "sim", w, firm: true }); } }));
+  return { nodes, ix, edges, kids, sim };
 }
 const passes = (e, cuts) => CUTS.every(([k]) => !cuts[k] || (Array.isArray(e[k]) ? e[k].includes(cuts[k]) : k === "type" ? e.type.split(" and ").includes(cuts.type) : e[k] === cuts[k]));
 // Companies in a line. A parent line takes in every company in the lines below it.
@@ -87,7 +91,7 @@ export function connection(d, g, f, topic) {
 function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; }
 function networkLayout(g) {
   const r = rng(7), N = g.nodes, P = N.map(() => { const u = r() * 2 - 1, t = r() * 6.283, s = Math.sqrt(1 - u * u); return [s * Math.cos(t), s * Math.sin(t), u]; }), at = new Map(N.map((n, i) => [n.id, i]));
-  const rest = { entry: 0.75, tree: 0.3, area: 0.28, model: 0.35, risk: 0.9, written: 0.9 }, pull = { entry: 0.012, tree: 0.12, area: 0.16, model: 0.09, risk: 0.012, written: 0.012 };
+  const rest = { sim: 0.42, entry: 0.75, tree: 0.3, area: 0.28, model: 0.35, risk: 0.9, written: 0.9 }, pull = { sim: 0.05, entry: 0.012, tree: 0.12, area: 0.16, model: 0.09, risk: 0.012, written: 0.012 };
   for (let it = 0; it < 320; it++) {
     const cool = 1 - it / 340, F = P.map((p) => p.map((v) => -v * 0.012));
     for (let i = 0; i < N.length; i++) for (let j = i + 1; j < N.length; j++) { const v = [0, 1, 2].map((c) => P[i][c] - P[j][c]), q = v[0] ** 2 + v[1] ** 2 + v[2] ** 2 + 0.01, f = 0.0065 / q; for (let c = 0; c < 3; c++) { F[i][c] += v[c] * f; F[j][c] -= v[c] * f; } }
@@ -98,6 +102,20 @@ function networkLayout(g) {
   return Object.fromEntries(N.map((n, i) => { const v = P[i].map((x, c) => (x - mean[c]) * s), L = Math.hypot(...v), k = L > 1 ? 1 / L : 1; return [n.id, v.map((x) => x * k)]; }));
 }
 export const PLANES = [["m", "Business models", -0.93, 0.62], ["f", "Companies", -0.31, 1.12], ["l", "Lines of business", 0.31, 1.12], ["p", "Geography", 0.93, 0.62]];
+// Companies alone: similar companies pull together, all others push apart.
+function companyLayout(g) {
+  const sub = { nodes: g.nodes.filter((n) => n.k === "f"), edges: g.sim.map((e) => ({ ...e, k: "sim" })) }; return Object.fromEntries(Object.entries(networkLayout(sub)).map(([i, [x, y, z]]) => [i, [x * 1.08, y * 1.3, z * 1.08]]));
+}
+// Characteristics alone: three columns, smaller lines and states under the item they belong to. Pixels on the map area.
+function traitLayout(g, W, H) {
+  const at = {}, heads = [], N = (k) => g.nodes.filter((n) => n.k === k && !n.parent), rows = (n) => 1 + (g.kids[n.n] || []).length, L = N("l"), P = N("p");
+  const cols = [[["Lines of business", ["Casualty", "Property", "Package lines"]]], [["", ["Specialty", "Professional and financial lines", "Delegated and capital structures"]]]].map((c) => c.map(([t, ns]) => [t, L.filter((n) => ns.includes(n.n)).sort((a, b) => ns.indexOf(a.n) - ns.indexOf(b.n))]));
+  L.filter((n) => !cols.some((c) => c[0][1].includes(n))).forEach((n) => cols[1][0][1].push(n));
+  cols.push([["Risk location", P.filter((n) => n.view === "risk")], ["Place of writing", P.filter((n) => n.view === "written")], ["Business models", N("m")]]);
+  const tall = Math.max(...cols.map((c) => c.reduce((s, [, ns]) => s + 1.5 + ns.reduce((a, n) => a + rows(n) + (g.kids[n.n] ? 0.5 : 0), 0), 0))), step = Math.min(30, (H - 52) / tall), X = [0.035, 0.325, 0.6];
+  cols.forEach((c, i) => { let y = 18; c.forEach(([t, ns]) => { heads.push([t, X[i] * W, y]); y += step * 1.15; ns.forEach((n) => { at[n.id] = [X[i] * W + 8, y]; y += step; (g.kids[n.n] || []).forEach((k) => { at[`${n.k}:${k}`] = [X[i] * W + 30, y]; y += step; }); if (g.kids[n.n]) y += step * 0.5; }); y += step * 0.35; }); });
+  return { at, heads };
+}
 function planeLayout(g) {
   const out = {}, put = (n, a, r, y) => (out[n.id] = [Math.cos(a) * r, y, Math.sin(a) * r]), of = (k) => g.nodes.filter((n) => n.k === k), y = Object.fromEntries(PLANES.map((p) => [p[0], p[2]])), ang = {};
   const F = of("f"); F.forEach((n, i) => { ang[n.id] = (i / F.length) * 6.283; put(n, ang[n.id], 1.06, y.f); });
@@ -143,12 +161,12 @@ export function renderNote(box, md, go) {
 // ---------- Tab ----------
 const DARK = { bg: "#05060a", ink: "#f4f4f0", dim: "#98989f", f: "#04acf5", l: "#ffa028", m: "#c58cff", p: "#2fd98a", rival: "#ff5f8f", plane: "rgba(255,255,255,.035)", ring: "rgba(255,255,255,.13)", halo: "#05060a" };
 const LIGHT = { bg: "#fbfbfd", ink: "#1c1c2b", dim: "#6b6a72", f: "#0b6fb8", l: "#c26a00", m: "#7a3fc0", p: "#14804f", rival: "#c4245c", plane: "rgba(35,33,94,.035)", ring: "rgba(35,33,94,.16)", halo: "#fbfbfd" };
-const EDGE = { entry: "l", tree: "l", area: "p", model: "m", risk: "p", written: "p", rival: "rival" };
+const EDGE = { sim: "f", entry: "l", tree: "l", area: "p", model: "m", risk: "p", written: "p", rival: "rival" };
 
 export function createBrain(root, { isDark }) {
   let d = null, g = null, pos = null, look = DARK, raf = 0, hl = null, vis = null, W = 0, H = 0, hover = null, drag = null, idle = 0, labels = [];
   const still = matchMedia("(prefers-reduced-motion:reduce)").matches;
-  const st = { sel: null, from: null, doc: null, pins: [], hist: [], layout: "network", layers: { entry: true, model: true, risk: true, written: true, rival: false }, cuts: {}, view: "summary" };
+  const st = { sel: null, from: null, doc: null, pins: [], hist: [], show: "f", layout: "network", layers: { entry: true, model: true, risk: true, written: true, rival: false }, cuts: {}, view: "summary" };
   const cam = { yaw: 0.5, pitch: 0.28, zoom: 1, px: 0, py: 0, tz: 1 }, cur = new Map();
 
   // ----- frame -----
@@ -157,7 +175,9 @@ export function createBrain(root, { isDark }) {
   inp.type = "search"; inp.placeholder = "Search company, line, place or word"; inp.autocomplete = "off"; inp.spellcheck = false;
   Object.entries({ role: "combobox", "aria-label": "Search the map", "aria-expanded": "false", "aria-controls": "sbHits", "aria-autocomplete": "list" }).forEach(([k, v]) => inp.setAttribute(k, v)); list.id = "sbHits"; list.setAttribute("role", "listbox"); find.append(inp, list);
   const lay = h("div", "toggle"); [["network", "Network"], ["planes", "Layers"]].forEach(([k, t]) => { const b = btn("", t, () => { st.layout = k; cam.yaw = 0.5; cam.pitch = k === "planes" ? 0.42 : 0.28; cam.tz = 1; cam.px = cam.py = 0; refresh(); }); b.dataset.k = k; lay.append(b); });
-  const cutBox = h("div", "sb-cuts"); bar.append(find, lay, cutBox);
+  const pickShow = h("div", "toggle"); [["f", "Companies"], ["t", "Characteristics"]].forEach(([k, t]) => { const b = btn("", t, () => { Object.assign(st, { show: k, sel: null, from: null, doc: null, pins: [], hist: [], view: "summary" }); cam.tz = 1; cam.px = cam.py = 0; refresh(); }); b.dataset.k = k; pickShow.append(b); });
+  const cutBox = h("div", "sb-cuts"); bar.append(find, pickShow, lay, cutBox);
+  const open = () => !st.sel && st.pins.length < 2, traits = () => open() && st.layout === "network" && st.show === "t"; // nothing selected yet
   const grid = h("div", "sb-grid"), stage = h("div", "sb-stage"), cv = h("canvas"), side = h("aside", "sb-side"), key = h("div", "sb-key"), tools = h("div", "sb-tools"), tip = h("div", "sb-tip hidden"), status = h("div", "sb-status"); status.setAttribute("role", "status");
   cv.setAttribute("role", "img"); side.setAttribute("aria-label", "Details");
   [["+", "Zoom in", () => (cam.tz = Math.min(3.2, cam.tz * 1.3))], ["−", "Zoom out", () => (cam.tz = Math.max(0.5, cam.tz / 1.3))], ["Reset", "Clear the selection and reset the view", () => { Object.assign(st, { sel: null, from: null, doc: null, pins: [], hist: [], cuts: {}, view: "summary" }); cam.tz = 1; cam.px = cam.py = 0; refresh(); }]].forEach(([t, l, f]) => { const b = btn("ghost", t, f); b.title = l; b.setAttribute("aria-label", l); tools.append(b); });
@@ -183,6 +203,10 @@ export function createBrain(root, { isDark }) {
     const cut = Object.values(st.cuts).some(Boolean), E = g.edges.filter((e) => (e.k === "tree" ? st.layers.entry : e.k === "area" ? st.layers.risk : st.layers[e.k]) && (!e.e || passes(e.e, st.cuts)));
     const firms = cut ? new Set(d.entries.filter((e) => passes(e, st.cuts)).map((e) => id("f", e.f))) : null, on = new Set(), lines = new Set(E.filter((e) => e.k === "entry").map((e) => e.b));
     g.nodes.forEach((n) => { if (n.k === "f" ? !firms || firms.has(n.id) : n.k === "l" ? st.layers.entry && (lines.has(n.id) || (g.kids[n.n] || []).some((c) => lines.has(id("l", c)))) : n.k === "m" ? st.layers.model : st.layers[n.view]) on.add(n.id); });
+    if (open() && st.layout === "network") { // the opening map holds companies or characteristics, never both
+      const keep = (i) => (kindOf(i) === "f") === (st.show === "f"); [...on].forEach((i) => keep(i) || on.delete(i));
+      return { on, E: (st.show === "f" ? g.sim : E.filter((e) => e.k === "tree" || e.k === "area")).filter((e) => on.has(e.a) && on.has(e.b)), cut, n: d.entries.filter((e) => passes(e, st.cuts)).length };
+    }
     [st.sel, ...st.pins].forEach((i) => i && on.add(i));
     return { on, E: E.filter((e) => on.has(e.a) && on.has(e.b)), cut, n: d.entries.filter((e) => passes(e, st.cuts)).length };
   }
@@ -210,7 +234,7 @@ export function createBrain(root, { isDark }) {
   const unit = () => Math.min(H * 0.42, W * 0.36), stretch = () => Math.max(0.7, Math.min(1.9, (W / 2 - 120) / unit()));
   function targets() {
     if (st.layout === "planes") return pos.planes;
-    if (!hl) return pos.network;
+    if (!hl) { const out = { ...pos.network }; if (st.show === "f") return Object.assign(out, pos.firms); const U = unit(); Object.entries(traitLayout(g, W, H).at).forEach(([i, [x, y]]) => { out[i] = [(x - W / 2) / U, (y - H / 2) / U, 0]; }); return out; }
     const out = {}, X = stretch(), ring = (a, r, off) => a.forEach((i, k) => { const t = off + (k / a.length) * 6.283, z = a.length > 22 && k % 2 ? 0.86 : 1; out[i] = [Math.cos(t) * r * z * X, Math.sin(t) * r * z * 0.98, (k % 3 - 1) * 0.12]; });
     if (hl.centre) out[hl.centre] = [0, 0, -0.1];
     if (hl.centre || hl.outer.length) ring(hl.inner, 0.5, -1.2); else ring(hl.inner, 0.7, -1.57);
@@ -227,9 +251,9 @@ export function createBrain(root, { isDark }) {
     const T = targets(), k = still ? 1 : 0.11, r = window.devicePixelRatio || 1; let moving = 0;
     cam.zoom += (cam.tz - cam.zoom) * (still ? 1 : 0.16);
     if (cam.home) { const f = still ? 1 : 0.14; cam.yaw += (0 - cam.yaw) * f; cam.pitch += (0 - cam.pitch) * f; if (Math.abs(cam.yaw) + Math.abs(cam.pitch) < 0.004) { cam.yaw = cam.pitch = 0; cam.home = false; } }
-    else if (!still && !drag && !hover && t - idle > 2500 && !hl) cam.yaw += 0.0011;
+    else if (!still && !drag && !hover && t - idle > 2500 && !hl && !traits()) cam.yaw += 0.0011;
     g.nodes.forEach((n) => { const p = cur.get(n.id) || [...T[n.id]], q = T[n.id]; for (let c = 0; c < 3; c++) { const v = q[c] - p[c]; p[c] += v * k; moving += Math.abs(v); } cur.set(n.id, p); });
-    const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), U = unit() * cam.zoom, planes = st.layout === "planes", squash = planes ? Math.min(1.25, stretch() * 0.85) : hl ? 1 : Math.min(1.35, stretch());
+    const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), U0 = unit(), U = U0 * cam.zoom, planes = st.layout === "planes", squash = planes ? Math.min(1.25, stretch() * 0.85) : hl || traits() ? 1 : Math.min(1.35, stretch());
     const proj = ([x, y, z]) => { const a = (x * cy - z * sy), b = (x * sy + z * cy), c = y * cp - b * sp, e = y * sp + b * cp, f = 3.4 / (3.4 + e); return { x: W / 2 + cam.px + a * U * f * squash, y: H / 2 + cam.py + c * U * f * (planes ? 0.92 : 1), f, z: e }; };
     ctx.setTransform(r, 0, 0, r, 0, 0); ctx.fillStyle = look.bg; ctx.fillRect(0, 0, W, H); ctx.lineCap = "round";
     if (planes) PLANES.forEach(([, name, y, rad]) => {
@@ -237,18 +261,19 @@ export function createBrain(root, { isDark }) {
       ctx.fillStyle = look.plane; ctx.fill(); ctx.strokeStyle = look.ring; ctx.lineWidth = 1; ctx.stroke();
       const c = proj([0, y, 0]); ctx.fillStyle = look.dim; ctx.font = `600 11px ${FONT()}`; ctx.textAlign = "left"; ctx.fillText(name.toUpperCase(), 12, c.y + 4);
     });
+    if (traits()) { ctx.fillStyle = look.dim; ctx.font = `600 11px ${FONT()}`; ctx.textAlign = "left"; traitLayout(g, W, H).heads.forEach(([t, x, y]) => { const p = proj([(x - W / 2) / U0, (y - H / 2) / U0, 0]); ctx.fillText(t.toUpperCase(), p.x, p.y + 4); }); }
     const S = new Map(g.nodes.map((n) => [n.id, proj(cur.get(n.id))])), focus = hl || (hover && near(hover));
     const strong = focus ? new Set(focus.E) : null;
     const line = (e, a, w) => { const A = S.get(e.a), B = S.get(e.b); ctx.globalAlpha = a; ctx.strokeStyle = look[EDGE[e.k]]; ctx.lineWidth = w; ctx.setLineDash(e.firm ? [] : [3, 4]); ctx.beginPath(); ctx.moveTo(A.x, A.y); const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2, bend = planes ? 0 : 0.06; ctx.quadraticCurveTo(mx + (B.y - A.y) * bend, my - (B.x - A.x) * bend, B.x, B.y); ctx.stroke(); };
     const base = look === DARK ? 1 : 1.25;
-    vis.E.forEach((e) => { if (!strong || !strong.has(e)) line(e, (focus ? 0.035 : e.k === "tree" || e.k === "area" || e.k === "model" ? 0.38 : 0.13) * base, 1); });
+    vis.E.forEach((e) => { if (!strong || !strong.has(e)) line(e, (focus ? 0.035 : e.k === "sim" ? 0.12 + e.w * 0.5 : e.k === "tree" || e.k === "area" || e.k === "model" ? 0.38 : 0.13) * base, 1); });
     if (focus) focus.E.forEach((e) => { const direct = !hl?.centre || e.a === hl.centre || e.b === hl.centre, path = st.from && direct && (e.a === st.from || e.b === st.from); line(e, path ? 1 : e.k === "area" ? 0.6 : direct ? (st.from ? 0.42 : 0.62) : 0.2, path ? 3.4 : direct ? 1.4 : 1); }); ctx.setLineDash([]);
     if (hl && !still) hl.E.forEach((e, i) => { // signals running along the connections
       if (hl.centre && e.a !== hl.centre && e.b !== hl.centre) return; const out = !hl.centre || e.a === hl.centre, A = S.get(out ? e.a : e.b), B = S.get(out ? e.b : e.a), u = (t / 2600 + i * 0.137) % 1, bend = planes ? 0 : (out ? 1 : -1) * 0.06, qx = (A.x + B.x) / 2 + (B.y - A.y) * bend, qy = (A.y + B.y) / 2 - (B.x - A.x) * bend;
       const x = (1 - u) ** 2 * A.x + 2 * u * (1 - u) * qx + u * u * B.x, y = (1 - u) ** 2 * A.y + 2 * u * (1 - u) * qy + u * u * B.y; ctx.globalAlpha = Math.sin(u * Math.PI) * 0.9; ctx.fillStyle = look.ink; ctx.beginPath(); ctx.arc(x, y, 1.6, 0, 7); ctx.fill();
     });
     const order = g.nodes.filter((n) => vis.on.has(n.id)).sort((a, b) => S.get(b.id).z - S.get(a.id).z), lit = (n) => !focus || focus.set.has(n.id);
-    order.forEach((n) => { const p = S.get(n.id), on = lit(n), c = look[n.k], big = n.id === st.sel || (n.id === st.from && !!hl) || (st.pins.includes(n.id) && (!hl || hl.set.has(n.id))), R = size(n) * p.f * (big ? 1.9 : on && hl ? 1.2 : 1) * Math.sqrt(cam.zoom); p.r = R;
+    order.forEach((n) => { const p = S.get(n.id), on = lit(n), c = look[n.k], big = n.id === st.sel || (n.id === st.from && !!hl) || (st.pins.includes(n.id) && (!hl || hl.set.has(n.id))), R = (open() && st.layout === "network" ? (n.k === "f" ? 1.25 : 0.72) : 1) * size(n) * p.f * (big ? 1.9 : on && hl ? 1.2 : 1) * Math.sqrt(cam.zoom); p.r = R;
       ctx.globalAlpha = on ? 1 : 0.13;
       if (on && (hl || n.k !== "l" || !n.parent) && look === DARK) { const gr = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, R * 3.2); gr.addColorStop(0, c + "66"); gr.addColorStop(1, c + "00"); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(p.x, p.y, R * 3.2, 0, 7); ctx.fill(); }
       ctx.fillStyle = c; ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, 7); ctx.fill();
@@ -259,17 +284,19 @@ export function createBrain(root, { isDark }) {
   }
   const FONT = () => (look === DARK ? '"IBM Plex Sans Condensed","Arial Narrow",Arial,sans-serif' : "Montserrat,Arial,sans-serif");
   function near(i) { const set = new Set([i]), E = vis.E.filter((e) => e.a === i || e.b === i); E.forEach((e) => { set.add(e.a); set.add(e.b); }); return { set, E }; }
+  const count = (n) => (n.k === "l" ? companiesIn(d, g, n.n, st.cuts) : topicFirms(d, g, n.id, st.cuts)).size;
   function label(ns, S, focus) { // most important first; a label is moved, then dropped, before it overlaps another
     const pri = (n) => (n.id === hover ? 0 : n.id === st.sel || n.id === st.from || st.pins.includes(n.id) ? 1 : hl?.set.has(n.id) ? 2 : n.k === "l" && !n.parent ? 3 : n.k === "f" ? 4 : n.k === "p" ? 5 : n.k === "m" ? 6 : 7), box = []; labels = [];
     const dots = ns.map((n) => S.get(n.id)), free = (b) => !box.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]) && b[0] > 2 && b[2] < W - 2 && b[1] > 2 && b[3] < H - 2;
     [...ns].sort((a, b) => pri(a) - pri(b)).forEach((n) => {
-      const p = S.get(n.id), q = pri(n); if (q === 7 && !focus && cam.zoom < 1.35) return; if (q === 6 && !focus && cam.zoom < 1.15 && st.layout !== "planes") return;
+      const p = S.get(n.id), q = pri(n), tr = traits(); if (open() && st.layout === "planes" && n.id !== hover && (n.k === "f") !== (st.show === "f") && !focus) return; if (!tr && q === 7 && !focus && cam.zoom < 1.35) return; if (!tr && q === 6 && !focus && cam.zoom < 1.15 && st.layout !== "planes") return;
       const fs = q <= 1 ? 15 : q === 3 ? 13.5 : 12.5; ctx.font = `${q <= 3 && (q < 2 || !n.parent && n.k === "l") ? 700 : 400} ${fs}px ${FONT()}`;
-      const w = ctx.measureText(n.n).width, gap = p.r + 5, right = p.x >= W / 2, R = [p.x + gap, p.y], Lf = [p.x - gap - w, p.y], up = [p.x - w / 2, p.y - gap - fs * 0.45], dn = [p.x - w / 2, p.y + gap + fs * 0.45];
-      const c = n.id === st.sel ? [dn, up, R, Lf] : [...(right ? [R, Lf] : [Lf, R]), ...(p.y < H / 2 ? [up, dn] : [dn, up]), [R[0], p.y - 13], [Lf[0], p.y - 13], [R[0], p.y + 13], [Lf[0], p.y + 13]];
+      let name = n.n; if (tr) while (name.length > 8 && p.x + p.r + 5 + ctx.measureText(name).width > W - 34) name = `${name.replace(/…$/, "").slice(0, -1).trimEnd()}…`;
+      const w = ctx.measureText(name).width, gap = p.r + 5, right = p.x >= W / 2, R = [p.x + gap, p.y], Lf = [p.x - gap - w, p.y], up = [p.x - w / 2, p.y - gap - fs * 0.45], dn = [p.x - w / 2, p.y + gap + fs * 0.45];
+      const c = tr ? [R] : n.id === st.sel ? [dn, up, R, Lf] : [...(right ? [R, Lf] : [Lf, R]), ...(p.y < H / 2 ? [up, dn] : [dn, up]), [R[0], p.y - 13], [Lf[0], p.y - 13], [R[0], p.y + 13], [Lf[0], p.y + 13]];
       const at = c.find(([x, y]) => free([x - 2, y - fs * 0.55, x + w + 2, y + fs * 0.55])) || (q <= 1 ? c[0] : null); if (!at) return;
       const b = [at[0] - 2, at[1] - fs * 0.55, at[0] + w + 2, at[1] + fs * 0.55]; box.push(b); labels.push([b, n.id]);
-      ctx.globalAlpha = 1; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.lineWidth = 3.5; ctx.strokeStyle = look.halo; ctx.strokeText(n.n, at[0], at[1]); ctx.fillStyle = q <= 1 ? look.ink : n.k === "f" ? look.ink : look[n.k]; ctx.fillText(n.n, at[0], at[1]);
+      ctx.globalAlpha = 1; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.lineWidth = 3.5; ctx.strokeStyle = look.halo; ctx.strokeText(name, at[0], at[1]); ctx.fillStyle = q <= 1 ? look.ink : n.k === "f" ? look.ink : look[n.k]; ctx.fillText(name, at[0], at[1]); if (tr && b[2] + 26 < W) { ctx.font = `400 11px ${FONT()}`; ctx.fillStyle = look.dim; ctx.fillText(String(count(n)), at[0] + w + 7, at[1]); }
     });
     ctx.textBaseline = "alphabetic"; hit = { S, dots };
   }
@@ -299,6 +326,7 @@ export function createBrain(root, { isDark }) {
 
   // ----- controls -----
   function controls() {
+    pickShow.querySelectorAll("button").forEach((b) => b.classList.toggle("on", !st.sel && b.dataset.k === st.show));
     lay.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.k === st.layout));
     cutBox.replaceChildren(...CUTS.map(([k, l]) => {
       const n = {}; d.entries.forEach((e) => (Array.isArray(e[k]) ? e[k] : k === "type" ? e.type.split(" and ") : [e[k]]).forEach((v) => (n[v] = (n[v] || 0) + 1)));
@@ -306,7 +334,8 @@ export function createBrain(root, { isDark }) {
       Object.entries(n).filter(([v, c]) => c >= 5 && !/^not /.test(v)).sort((a, b) => b[1] - a[1]).forEach(([v]) => { const o = h("option", null, v[0].toUpperCase() + v.slice(1)); o.value = v; o.selected = st.cuts[k] === v; s.append(o); });
       s.addEventListener("change", () => { st.cuts[k] = s.value; refresh(); cutBox.querySelectorAll("select")[CUTS.findIndex((c) => c[0] === k)].focus(); }); lab.append(s); return lab;
     }));
-    key.replaceChildren(h("span", "sb-keyhead", "Connections"), ...LAYERS.map(([k, l], j) => { const lab = h("label"), c = h("input"), i = h("i"); c.type = "checkbox"; c.checked = st.layers[k]; i.style.background = look[EDGE[k]]; c.addEventListener("change", () => { st.layers[k] = c.checked; refresh(); key.querySelectorAll("input")[j].focus(); }); lab.append(c, i, l); return lab; }), h("span", "sb-keynote", "Blue dots are companies. Dashed: written, no separate premium figure."));
+    if (open() && st.layout === "network") key.replaceChildren(h("span", "sb-keynote", st.show === "f" ? "Each company links to the three with the most similar lines of business, calculated from the notes." : "The number beside each characteristic is the count of companies in it."));
+    else key.replaceChildren(h("span", "sb-keyhead", "Connections"), ...LAYERS.map(([k, l], j) => { const lab = h("label"), c = h("input"), i = h("i"); c.type = "checkbox"; c.checked = st.layers[k]; i.style.background = look[EDGE[k]]; c.addEventListener("change", () => { st.layers[k] = c.checked; refresh(); key.querySelectorAll("input")[j].focus(); }); lab.append(c, i, l); return lab; }), h("span", "sb-keynote", "Blue dots are companies. Dashed: written, no separate premium figure."));
     status.textContent = vis.cut ? `${plural([...vis.on].filter((i) => kindOf(i) === "f").length, "company", "companies")} · ${vis.n} of ${d.entries.length} company-line pairs match` : "Click to open · drag to rotate · shift-drag to move · scroll to zoom";
   }
 
@@ -384,17 +413,19 @@ export function createBrain(root, { isDark }) {
     return out;
   }
   function home() {
-    const out = [h("p", "sb-lead", `${plural(Object.keys(d.firms).length, "company", "companies")}, ${Object.keys(d.lines).length} lines of business and ${g.nodes.filter((x) => x.k === "p" && !x.parent).length} places, connected. Select any item to see everything linked to it.`), head("Lines of business")];
+    if (st.show === "f") return [h("p", "sb-lead", "Select a company to see its lines, places and business model."), head("Companies", [...vis.on].filter((i) => kindOf(i) === "f").length), table(["Company", "Description"], Object.keys(d.firms).filter((f) => vis.on.has(id("f", f))).sort((a, b) => a.localeCompare(b)).map((f) => [[link(id("f", f)), d.firms[f].short]]))];
+    const out = [h("p", "sb-lead", `${plural(Object.keys(d.firms).length, "company", "companies")}, ${Object.keys(d.lines).length} lines of business and ${g.nodes.filter((x) => x.k === "p" && !x.parent).length} places, connected. Select any item to see the companies in it.`), head("Lines of business")];
     Object.keys(d.lines).filter((l) => !d.lines[l].parent).forEach((p) => { const b = h("details", "sb-tree"), s = h("summary", null, p); s.append(h("span", null, plural(companiesIn(d, g, p, st.cuts).size, "company", "companies"))); b.append(s, chips([[id("l", p), "all"], ...(g.kids[p] || []).map((k) => [id("l", k), String(companiesIn(d, g, k, st.cuts).size)])])); out.push(b); });
-    out.push(head("Companies by business model")); d.models.forEach((m) => { const b = h("div", "sb-group"); b.append(link(id("m", m.name)), chips(m.firms.map((f) => [id("f", f)]).filter(([x]) => vis.on.has(x)))); out.push(b); });
+    const ms = head("Business models");
     ["risk", "written"].forEach((v) => out.push(head(v === "risk" ? "Risk location" : "Place of writing"), placeChips(g.nodes.filter((x) => x.k === "p" && x.view === v).map((x) => [x.id, String(Object.keys(d.places[x.n].links).length)]))));
+    out.push(ms, chips(d.models.map((m) => [id("m", m.name), String(m.firms.length)])));
     return out;
   }
   function panel(sec) {
     const top = h("div", "sb-top"), body = h("div", "sb-body"), i = st.doc || st.sel, cmp = st.pins.length >= 2 && !st.doc && !st.sel, full = !st.doc && i && st.view === "full"; side.replaceChildren(top, body);
     grid.classList.toggle("wide", !!(full || st.doc));
     if (st.pins.length) { const p = h("div", "sb-pins"); p.append(h("span", null, "Pinned")); st.pins.forEach((x) => { const c = h("span", `sb-chip k-${kindOf(x)}`); c.append(h("i"), nameOf(x)); const r = btn("", "×", () => pin(x)); r.setAttribute("aria-label", `Unpin ${nameOf(x)}`); c.append(r); p.append(c); }); if (st.pins.length >= 2 && !cmp) p.append(btn("ghost", "Compare", () => { st.hist.push({ sel: st.sel, from: st.from, doc: st.doc, view: st.view }); st.sel = st.from = st.doc = null; if (st.layout === "network") cam.home = true; refresh(); })); top.append(p); }
-    const row = h("div", "sb-row"), title = cmp ? "Comparison" : st.doc ? (kindOf(i) === "s" ? `Sources: ${nameOf(i)}` : nameOf(i)) : i ? nameOf(i) : "Library";
+    const row = h("div", "sb-row"), title = !i && !cmp ? (st.show === "f" ? "Companies" : "Characteristics") : cmp ? "Comparison" : st.doc ? (kindOf(i) === "s" ? `Sources: ${nameOf(i)}` : nameOf(i)) : i ? nameOf(i) : "Library";
     if (st.hist.length) row.append(btn("ghost", "Back", back)); const tt = h("h3", null, title); if (i && kindOf(i) === "f") tt.append(h("span", null, d.firms[nameOf(i)].tk)); row.append(tt); top.append(row);
     if (i && !st.doc) {
       const r2 = h("div", "sb-row"), n = g.ix[i]; r2.append(h("span", `sb-kind k-${n.k}`, n.k === "p" ? (n.view === "risk" ? "Risk location" : "Place of writing") : KIND[n.k])); const has = st.pins.includes(i); r2.append(btn("ghost", has ? "Unpin" : "Pin to compare", () => pin(i)));
@@ -426,12 +457,12 @@ export function createBrain(root, { isDark }) {
   function measure() { const b = plot.getBoundingClientRect(); if (!b.width) return; W = b.width; H = b.height; const r = window.devicePixelRatio || 1; cv.width = W * r; cv.height = H * r; loop(); }
   new ResizeObserver(measure).observe(plot);
   function refresh(sec) {
-    look = isDark() ? DARK : LIGHT; vis = visible(); hl = highlight(); if (!hl && st.layout === "network" && cam.pitch === 0) cam.pitch = 0.28; controls(); panel(typeof sec === "string" ? sec : null);
+    look = isDark() ? DARK : LIGHT; vis = visible(); hl = highlight(); if (traits()) cam.home = true; else if (!hl && st.layout === "network" && Math.abs(cam.pitch) < 0.01) { cam.home = false; cam.pitch = 0.28; } controls(); panel(typeof sec === "string" ? sec : null);
     cv.setAttribute("aria-label", `Map of connections${st.sel ? `, ${nameOf(st.sel)} selected, ${hl.set.size - 1} linked items listed in the details panel` : ""}`); measure();
   }
   return {
     get data() { return d; },
-    setData(x) { d = x; g = buildGraph(d); pos = { network: networkLayout(g), planes: planeLayout(g) }; cur.clear(); Object.assign(st, { sel: null, from: null, doc: null, pins: [], hist: [] }); },
+    setData(x) { d = x; g = buildGraph(d); pos = { network: networkLayout(g), firms: companyLayout(g), planes: planeLayout(g) }; cur.clear(); Object.assign(st, { sel: null, from: null, doc: null, pins: [], hist: [] }); },
     show() { if (d) refresh(); },
     command(raw) { // command line: a ticker or the name of a company, line or place opens it here
       if (!d) return null; const q = raw.trim(), t = TICKER[q.toUpperCase()] || q.toUpperCase(), f = Object.keys(d.firms).find((k) => d.firms[k].tk === t); if (f) { select(id("f", f), null, true); return f; }
