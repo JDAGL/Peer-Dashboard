@@ -1,4 +1,4 @@
-/* Second Brain tab */
+/* Market Map tab */
 .sb { --sb-bg:#fff; --sb-ink:#1c1c2b; --sb-dim:#5f5e68; --sb-line:#e3e3ea; --sb-head:#f6f6fa; --sb-link:#0b5f9e; --f:#0b6fb8; --l:#c26a00; --m:#7a3fc0; --p:#14804f; font-size:13px; color:var(--sb-ink); }
 html.term .sb { --sb-bg:#0a0a0c; --sb-ink:#f4f4f0; --sb-dim:#a3a3aa; --sb-line:#26262b; --sb-head:#1b1b20; --sb-link:#5cc8fa; --f:#04acf5; --l:#ffa028; --m:#c58cff; --p:#2fd98a; font-size:12px; }
 .sb .sb-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; position:relative; z-index:6; }

@@ -1,4 +1,4 @@
-// Second Brain tab: companies, lines of business, business models and geography as one connected map.
+// Market Map tab: companies, lines of business, business models and geography as one connected map.
 // Reads the library file made from the research notes. Text from the file is inserted with textContent only.
 const h = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined && txt !== null) e.textContent = txt; return e; };
 const btn = (cls, txt, fn) => { const b = h("button", cls, txt); b.type = "button"; if (fn) b.addEventListener("click", fn); return b; };
@@ -23,7 +23,7 @@ const TICKER = { FIHL: "PLGO" }; // site ticker to library ticker
 export const isLibrary = (d) => d?.kind === "library";
 export function parseLibrary(txt, fileName = "") {
   let d; try { d = JSON.parse(txt); } catch { throw new Error("this .json file is not valid"); }
-  if (!isLibrary(d)) throw new Error("this .json file is not a Second Brain library");
+  if (!isLibrary(d)) throw new Error("this .json file is not a Market Map library");
   for (const k of ["firms", "lines", "places", "sources"]) if (!d[k] || typeof d[k] !== "object") throw new Error(`the library has no "${k}" part`);
   for (const k of ["entries", "models", "rivals"]) if (!Array.isArray(d[k])) throw new Error(`the library has no "${k}" part`);
   const bad = d.entries.filter((e) => !d.firms[e.f] || !d.lines[e.l]);

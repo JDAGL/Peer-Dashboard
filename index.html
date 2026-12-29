@@ -265,7 +265,7 @@
     <button data-tab="capstr">Capital</button>
     <button data-tab="capital">Returns</button>
     <button data-tab="invacc">Investment Accounting</button>
-    <button data-tab="brain" id="brainTab" class="hidden">Second Brain</button>
+    <button data-tab="brain" id="brainTab" class="hidden">Market Map</button>
     <button data-tab="upload" id="uploadTab" class="hidden">Upload data</button>
   </nav>
 
@@ -424,7 +424,7 @@
     <div class="card">
       <h2>1. Choose the workbook</h2>
       <input type="file" id="file" accept=".xlsx,.xlsm,.json">
-      <p class="sub" style="margin-top:10px">Choose a workbook: the <b>P&amp;C Financials Tracker</b> (Results Snapshot and Snapshot Charts) or the <b>P&amp;C Reserve Development Components</b> workbook (Reserving Detail) or the <b>Capital &amp; ROE</b> workbook (Capital and Returns) or the <b>Investment Accounting</b> workbook (Investment Accounting) or the <b>Second Brain library</b> .json file (Second Brain). The site recognises which one it is. The file is read in your browser and only its figures are saved.</p>
+      <p class="sub" style="margin-top:10px">Choose a workbook: the <b>P&amp;C Financials Tracker</b> (Results Snapshot and Snapshot Charts) or the <b>P&amp;C Reserve Development Components</b> workbook (Reserving Detail) or the <b>Capital &amp; ROE</b> workbook (Capital and Returns) or the <b>Investment Accounting</b> workbook (Investment Accounting) or the <b>Market Map library</b> .json file (Market Map). The site recognises which one it is. The file is read in your browser and only its figures are saved.</p>
       <div id="preview"></div>
       <button class="primary busy-btn hidden" id="publish"><span class="idle">Publish to dashboard</span><span class="busy">Publishing…</span></button>
       <p id="upMsg" class="msg"></p>
@@ -519,7 +519,7 @@ async function loadData() {
   catch (e) { state.inv = null; $("invInfo").textContent = "Could not load investment data: " + e.message; }
   $("invEmpty").classList.toggle("hidden", !!state.inv); $("invBody").classList.toggle("hidden", !state.inv);
   if (state.tab === "invacc") renderInvTab();
-  // second brain: the tab shows once a library is published; the file itself is fetched when the tab is first opened
+  // market map: the tab shows once a library is published; the file itself is fetched when the tab is first opened
   state.lbRow = list.find((r) => r.kind === "library") || null; $("brainTab").classList.toggle("hidden", !state.lbRow); $("brainInfo").textContent = state.lbRow ? info(state.lbRow) : "";
   if (state.tab === "brain") renderBrainTab();
   // context notes for Quarter in Review (shared settings row; editors write it)
@@ -538,7 +538,7 @@ async function loadData() {
 
 async function loadHistory() {
   const { data } = await sb.from("dash_uploads").select("uploaded_at, file_name, uploaded_by_email, kind:data->>kind").order("id", { ascending: false }).limit(12);
-  $("history").innerHTML = (data || []).map((r) => `<tr><td>${esc(when(r.uploaded_at))}</td><td>${r.kind === "reserves" ? "Reserves" : r.kind === "capital" ? "Capital" : r.kind === "investments" ? "Investment accounting" : r.kind === "library" ? "Second Brain" : "Tracker"}</td><td>${esc(r.file_name)}</td><td>${esc(r.uploaded_by_email)}</td></tr>`).join("") || `<tr><td colspan="4">None yet</td></tr>`;
+  $("history").innerHTML = (data || []).map((r) => `<tr><td>${esc(when(r.uploaded_at))}</td><td>${r.kind === "reserves" ? "Reserves" : r.kind === "capital" ? "Capital" : r.kind === "investments" ? "Investment accounting" : r.kind === "library" ? "Market Map" : "Tracker"}</td><td>${esc(r.file_name)}</td><td>${esc(r.uploaded_by_email)}</td></tr>`).join("") || `<tr><td colspan="4">None yet</td></tr>`;
 }
 
 // ---------- Period choices: only offer periods with enough data ----------
@@ -888,7 +888,7 @@ $("file").addEventListener("change", async (e) => {
     $("preview").innerHTML = `<p class="sub">Reading ${esc(f.name)}…</p>`;
     if (/\.json$/i.test(f.name)) {
       const parsed = parseLibrary(await f.text(), f.name); state.parsed = parsed;
-      $("preview").innerHTML = `<p><span class="ok">Read OK: Second Brain library.</span> ${Object.keys(parsed.firms).length} companies, ${Object.keys(parsed.lines).length} lines of business, ${parsed.entries.length} company-line pairs. This updates the Second Brain tab only.</p>`;
+      $("preview").innerHTML = `<p><span class="ok">Read OK: Market Map library.</span> ${Object.keys(parsed.firms).length} companies, ${Object.keys(parsed.lines).length} lines of business, ${parsed.entries.length} company-line pairs. This updates the Market Map tab only.</p>`;
       $("publish").classList.remove("hidden"); return;
     }
     XLSX = XLSX || await import("https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs");
@@ -943,7 +943,7 @@ $("publish").addEventListener("click", async () => {
   });
   if (error) { $("upMsg").textContent = "Upload failed: " + error.message; return; }
   $("publish").classList.add("hidden"); $("file").value = "";
-  $("preview").innerHTML = `<p class="ok">Published. ${state.parsed.kind === "reserves" ? "Reserving Detail now shows" : state.parsed.kind === "capital" ? "The Capital and Returns tabs now show" : state.parsed.kind === "investments" ? "Investment Accounting now shows" : state.parsed.kind === "library" ? "Second Brain now shows" : "Results Snapshot and Snapshot Charts now show"} this file.</p>`;
+  $("preview").innerHTML = `<p class="ok">Published. ${state.parsed.kind === "reserves" ? "Reserving Detail now shows" : state.parsed.kind === "capital" ? "The Capital and Returns tabs now show" : state.parsed.kind === "investments" ? "Investment Accounting now shows" : state.parsed.kind === "library" ? "Market Map now shows" : "Results Snapshot and Snapshot Charts now show"} this file.</p>`;
   await loadData(); await loadHistory();
 });
 
@@ -961,7 +961,7 @@ function renderInvTab(toDetail) {
 $("iCohort").addEventListener("change", (e) => { state.ist.cohort = e.target.value; renderInvTab(); });
 $("iSort").addEventListener("change", (e) => { state.ist.sort = e.target.value; renderInvTab(); });
 
-// ---------- Second Brain ----------
+// ---------- Market Map ----------
 let brain = null, brainRow = null;
 async function renderBrainTab() {
   const row = state.lbRow; if (!row) return;
