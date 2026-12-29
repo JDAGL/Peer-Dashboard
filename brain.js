@@ -15,11 +15,12 @@ const ALIAS = {
   "l:Management liability": "d&o directors and officers epl employment practices", "l:Professional liability": "e&o errors and omissions", "l:Excess casualty": "umbrella excess liability", "l:General casualty": "gl general liability",
   "l:Workers' compensation": "workers comp wc", "l:Property catastrophe reinsurance": "prop cat property cat", "l:Professional and financial lines": "finpro", "l:Programs and delegated underwriting": "mga managing general agents", "l:Commercial auto": "trucking",
   "l:Third-party capital": "ils insurance-linked cat bonds sidecar", "l:Customer risk-sharing": "captives large deductible", "l:Transactional liability": "r&w representations warranties m&a", "l:Marine and energy": "cargo hull war offshore", "l:Allied health and medical": "medical malpractice healthcare",
-  "p:United States": "us usa", "p:London and Lloyd's": "uk lloyds", "p:Europe": "eu", "p:Asia Pacific": "japan australia apac",
+  "p:United States": "us usa", "p:US offices": "united states offices written", "p:European offices": "ireland dublin zurich", "p:Other offices": "canada singapore australia international", "p:London and Lloyd's": "uk lloyds", "p:Europe": "eu", "p:Asia Pacific": "japan australia apac",
 };
 const TICKER = { FIHL: "PLGO" }; // site ticker to library ticker
 
 const WITHIN = { California: "United States", Florida: "United States", Texas: "United States" }; // places that sit inside a larger place
+const FIRST = ["United States", "Europe", "Asia Pacific", "US offices", "London and Lloyd's", "Bermuda", "European offices", "Other offices"], ORDER = (n) => (FIRST.indexOf(n) + 1 || 99);
 
 // ---------- Library ----------
 export const isLibrary = (d) => d?.kind === "library";
@@ -38,7 +39,7 @@ export function buildGraph(d) {
   const nodes = [], ix = {}, edges = [], add = (k, n, x) => { const i = id(k, n); ix[i] = { id: i, k, n, ...x }; nodes.push(ix[i]); };
   d.models.forEach((m) => add("m", m.name)); d.models.forEach((m) => m.firms.forEach((f) => add("f", f, { model: m.name })));
   Object.keys(d.firms).forEach((f) => { if (!ix[id("f", f)]) add("f", f); });
-  Object.entries(d.lines).forEach(([n, l]) => add("l", n, { parent: l.parent })); const spots = Object.keys(d.places), within = (n) => (d.places[WITHIN[n]] ? WITHIN[n] : null), top = spots.filter((n) => !within(n)).sort((a, b) => (b === "United States") - (a === "United States"));
+  Object.entries(d.lines).forEach(([n, l]) => add("l", n, { parent: l.parent })); const spots = Object.keys(d.places), within = (n) => (d.places[WITHIN[n]] ? WITHIN[n] : null), top = spots.filter((n) => !within(n)).sort((a, b) => ORDER(a) - ORDER(b));
   top.flatMap((n) => [n, ...spots.filter((x) => within(x) === n)]).forEach((n) => add("p", n, { view: d.places[n].view, parent: within(n) }));
   d.entries.forEach((e) => edges.push({ a: id("f", e.f), b: id("l", e.l), k: "entry", e, firm: typeof e.prem === "number" }));
   nodes.filter((n) => n.parent).forEach((n) => edges.push({ a: id(n.k, n.parent), b: n.id, k: n.k === "p" ? "area" : "tree", firm: true }));
@@ -63,7 +64,9 @@ const topicFirms = (d, g, i, cuts) => { const n = nameOf(i); return kindOf(i) ==
 
 // ---------- One company's connection to one line, place or business model ----------
 // Everything the notes say about the pair: rows and remarks on the topic page, plus lines of the company page that name the place.
-const PLACE = { "London and Lloyd's": /Lloyd|London|[Ss]yndicate|Talbot|Hardy|Apollo/, Bermuda: /Bermuda/, Europe: /Europe|\bUK\b|Ireland|Irish|Germany|Luxembourg|Switzerland/, "Asia Pacific": /Asia|Japan|Australia|Singapore|Hong Kong|India\b/, "United States": /United States|\bUS\b|North America/, California: /California/, Florida: /Florida/, Texas: /Texas/ };
+const PLACE = { "London and Lloyd's": /Lloyd|London|[Ss]yndicate|Talbot|Hardy|Apollo/, Bermuda: /Bermuda/, Europe: /Europe|\bUK\b|Ireland|Irish|Germany|Luxembourg|Switzerland/, "Asia Pacific": /Asia|Japan|Australia|Singapore|Hong Kong|India\b/, "United States": /United States|\bUS\b|North America/, California: /California/, Florida: /Florida/, Texas: /Texas/,
+  "US offices": /Written from.*(\bUS\b|North America|Richmond|local offices)|US offices/, "European offices": /Written from.*(Europe|Ireland|Irish|Switzerland|Luxembourg|local offices|International Commercial)/, "Other offices": /Written from.*(international|Canad|Mexico|Asia|Australia|Singapore|local offices)/i };
+const OFFICE = { "US offices": /United States|Richmond/, "European offices": /Europe|Ireland|Germany/, "Other offices": /international|Canada|Singapore|Australia/ }; // the same places as labelled on each line
 const uncite = (t) => t.replace(/\(\[\[Sources[^\]]*\]\]\)/g, "");
 const splitRow = (l) => l.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, "|").trim());
 export function connection(d, g, f, topic) {
@@ -83,7 +86,7 @@ export function connection(d, g, f, topic) {
     out.facts = out.facts.filter(([h]) => !/premium|change|gross or net|pockets? (included|without)/i.test(h)); out.remarks = out.remarks.filter((m) => !said.some((t) => bare(m).includes(t))); return out; }
   const re = PLACE[n] || new RegExp(n), written = d.places[n].view === "written";
   let s = ""; d.firms[f].md.split("\n").forEach((l) => { if (l.startsWith("## ")) { s = l.slice(3); return; } if (!l.trim() || l.startsWith("|") || l.startsWith("**In one line") || s === "Competitors") return; if (re.test(uncite(l))) (s === "Open questions" ? out.unknown : out.profile).push([s, l.replace(/^\s*(-|\d+\.) /, "")]); });
-  out.lines = mine.filter((e) => re.test(uncite(e.md) + " " + e.pnote)); out.of = mine.length; out.tagged = mine.filter((e) => (written ? e.frm : e.risk).some((w) => re.test(w))).length;
+  out.lines = mine.filter((e) => re.test(uncite(e.md) + " " + e.pnote)); out.of = mine.length; out.tagged = mine.filter((e) => (written ? e.frm : e.risk).some((w) => (OFFICE[n] || re).test(w))).length;
   return out;
 }
 
