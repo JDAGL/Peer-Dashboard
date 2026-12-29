@@ -17,7 +17,17 @@ const ALIAS = {
   "l:Third-party capital": "ils insurance-linked cat bonds sidecar", "l:Customer risk-sharing": "captives large deductible", "l:Transactional liability": "r&w representations warranties m&a", "l:Marine and energy": "cargo hull war offshore", "l:Allied health and medical": "medical malpractice healthcare",
   "p:United States": "us usa", "p:US offices": "united states offices written", "p:European offices": "ireland dublin zurich", "p:Other offices": "canada singapore australia international", "p:London and Lloyd's": "uk lloyds", "p:Europe": "eu", "p:Asia Pacific": "japan australia apac",
 };
-// Company size: net premium earned over twelve months, from the tracker behind the other tabs. $ millions.
+// Share of a company's premium in a line: exact, an upper limit (the line sits inside a larger reported line) or a minimum (some premium is not split).
+export const hasShare = (d) => Object.values(d.firms).some((f) => f.main);
+export function shareOf(d, f, l) {
+  if (!d.lines[l]) return null; const m = d.lines[l].parent ? null : d.firms[f]?.main?.[l]; if (m) return { v: m.v, k: m.least ? "least" : "is", rows: m.rows };
+  const s = d.lines[l].parent && d.entries.find((e) => e.f === f && e.l === l)?.share; return s ? { v: s.v, k: s.inside ? "most" : "is", inside: s.inside } : null;
+}
+const pct = (v) => (v >= 10 ? `${Math.round(v)}%` : `${v.toFixed(1)}%`);
+export const shareText = (s) => (!s ? "Not disclosed" : `${{ is: "", most: "up to ", least: "at least " }[s.k]}${pct(s.v)}`);
+const shareTag = (s) => (!s ? "" : `${{ is: "", most: "≤", least: "≥" }[s.k]}${pct(s.v)}`);
+
+// Company size: gross premium written over twelve months, from the tracker behind the other tabs; net premium earned if gross is not published. $ millions.
 const BANDS = [["large", "Over $10B", 10000], ["mid", "$2B to $10B", 2000], ["small", "Under $2B", 0]], bandOf = (v) => (typeof v === "number" ? BANDS.find((b) => v >= b[2])[0] : "");
 const big$ = (v) => (typeof v !== "number" ? "–" : v >= 1000 ? `$${(v / 1000).toFixed(1)}B` : `$${Math.round(v)}M`);
 const TICKER = { FIHL: "PLGO" }; // site ticker to library ticker
@@ -220,7 +230,7 @@ const LIGHT = { bg: "#fbfbfd", ink: "#1c1c2b", dim: "#6b6a72", f: "#0b6fb8", l: 
 const EDGE = { sim: "f", entry: "l", tree: "l", area: "p", model: "m", risk: "p", written: "p", rival: "rival" };
 
 export function createBrain(root, { isDark, sizes = () => null }) {
-  let size$ = {}, sizeLabel = "", sizeMax = 0, sc = null, seen$ = ""; // sizes by company name; sc is the closeness score
+  let size$ = {}, sizeLabel = "", sizeMax = 0, sc = null, seen$ = "", net$ = new Set(); // sizes by company name; sc is the closeness score
   let d = null, g = null, pos = null, look = DARK, raf = 0, hl = null, vis = null, W = 0, H = 0, hover = null, drag = null, idle = 0, labels = [];
   const still = matchMedia("(prefers-reduced-motion:reduce)").matches;
   const st = { sel: null, from: null, doc: null, pins: [], hist: [], show: "f", layout: "network", layers: { entry: true, model: true, risk: true, written: true, rival: false }, cuts: {}, view: "summary" };
@@ -303,6 +313,11 @@ export function createBrain(root, { isDark, sizes = () => null }) {
     return out;
   }
 
+  // Share between the selected item and another dot, if one is a company and the other a line.
+  const tie = (n) => { const c = hl?.centre; if (!c || c === n.id || !hasShare(d)) return undefined; const k = kindOf(c); return k === "l" && n.k === "f" ? shareOf(d, n.n, nameOf(c)) : k === "f" && n.k === "l" ? shareOf(d, nameOf(c), n.n) : undefined; };
+  const firmLine = (e) => { if (e.k !== "entry" || !hasShare(d)) return e.firm; if (e.known === undefined) { const [f, l] = kindOf(e.a) === "f" ? [e.a, e.b] : [e.b, e.a], s = shareOf(d, nameOf(f), nameOf(l)); e.known = !!s && s.k !== "most"; } return e.known; };
+  const tieR = (s) => (s ? 5 + 2.1 * Math.sqrt(s.v) * (s.k === "most" ? 0.45 : 1) : 4); // dot size around the selected item
+
   // ----- drawing -----
   const dot = (n, scale) => Math.max(3.6, scale * Math.sqrt((size$[n.n] || 0) / sizeMax)); // area in proportion to premium
   const size = (n) => (n.k === "p" && n.parent ? 4.4 : n.k === "p" && g.kids[n.n] ? 9 : n.k === "l" ? (n.parent ? 4.6 : 9) : n.k === "f" ? 7 : n.k === "m" ? 7.5 : 6.5);
@@ -324,7 +339,7 @@ export function createBrain(root, { isDark, sizes = () => null }) {
     if (traits()) { ctx.fillStyle = look.dim; ctx.font = `600 11px ${FONT()}`; ctx.textAlign = "left"; traitLayout(g, W, H).heads.forEach(([t, x, y]) => { const p = proj([(x - W / 2) / U0, (y - H / 2) / U0, 0]); ctx.fillText(t.toUpperCase(), p.x, p.y + 4); }); }
     const S = new Map(g.nodes.map((n) => [n.id, proj(cur.get(n.id))])), focus = hl || (hover && near(hover));
     const strong = focus ? new Set(focus.E) : null;
-    const line = (e, a, w) => { const A = S.get(e.a), B = S.get(e.b); ctx.globalAlpha = a; ctx.strokeStyle = look[EDGE[e.k]]; ctx.lineWidth = w; ctx.setLineDash(e.firm ? [] : [3, 4]); ctx.beginPath(); ctx.moveTo(A.x, A.y); const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2, bend = planes ? 0 : 0.06; ctx.quadraticCurveTo(mx + (B.y - A.y) * bend, my - (B.x - A.x) * bend, B.x, B.y); ctx.stroke(); };
+    const line = (e, a, w) => { const A = S.get(e.a), B = S.get(e.b); ctx.globalAlpha = a; ctx.strokeStyle = look[EDGE[e.k]]; ctx.lineWidth = w; ctx.setLineDash(firmLine(e) ? [] : [3, 4]); ctx.beginPath(); ctx.moveTo(A.x, A.y); const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2, bend = planes ? 0 : 0.06; ctx.quadraticCurveTo(mx + (B.y - A.y) * bend, my - (B.x - A.x) * bend, B.x, B.y); ctx.stroke(); };
     const base = look === DARK ? 1 : 1.25;
     vis.E.forEach((e) => { if (!strong || !strong.has(e)) line(e, (focus ? 0.035 : e.k === "sim" ? 0.12 + e.w * 0.5 : e.k === "tree" || e.k === "area" || e.k === "model" ? 0.38 : 0.13) * base, 1); });
     if (focus) focus.E.forEach((e) => { const direct = !hl?.centre || e.a === hl.centre || e.b === hl.centre, path = st.from && direct && (e.a === st.from || e.b === st.from); line(e, path ? 1 : e.k === "area" ? 0.6 : direct ? (st.from ? 0.42 : 0.62) : 0.2, path ? 3.4 : direct ? 1.4 : 1); }); ctx.setLineDash([]);
@@ -333,11 +348,11 @@ export function createBrain(root, { isDark, sizes = () => null }) {
       const x = (1 - u) ** 2 * A.x + 2 * u * (1 - u) * qx + u * u * B.x, y = (1 - u) ** 2 * A.y + 2 * u * (1 - u) * qy + u * u * B.y; ctx.globalAlpha = Math.sin(u * Math.PI) * 0.9; ctx.fillStyle = look.ink; ctx.beginPath(); ctx.arc(x, y, 1.6, 0, 7); ctx.fill();
     });
     const order = g.nodes.filter((n) => vis.on.has(n.id)).sort((a, b) => (open() && a.k === "f" && b.k === "f" ? (size$[b.n] || 0) - (size$[a.n] || 0) : 0) || S.get(b.id).z - S.get(a.id).z), lit = (n) => !focus || focus.set.has(n.id);
-    order.forEach((n) => { const p = S.get(n.id), on = lit(n), c = n.k === "f" && sc && flat() ? homeTint(n.n) : look[n.k], big = n.id === st.sel || (n.id === st.from && !!hl) || (st.pins.includes(n.id) && (!hl || hl.set.has(n.id))), sized = sizeMax && n.k === "f" && n.id !== st.sel, R = sized ? dot(n, open() && st.layout === "network" ? 34 : st.layout === "planes" ? 19 : 25) * p.f * Math.sqrt(cam.zoom) : (open() && st.layout === "network" ? (n.k === "f" ? 1.25 : 0.72) : 1) * size(n) * p.f * (big ? 1.9 : on && hl ? 1.2 : 1) * Math.sqrt(cam.zoom); p.r = R; const glow = R + Math.min(R * 2.2, 20);
+    order.forEach((n) => { const p = S.get(n.id), on = lit(n), c = n.k === "f" && sc && flat() ? homeTint(n.n) : look[n.k], big = n.id === st.sel || (n.id === st.from && !!hl) || (st.pins.includes(n.id) && (!hl || hl.set.has(n.id))), ti = on ? tie(n) : undefined, sized = sizeMax && n.k === "f" && n.id !== st.sel, R = ti !== undefined ? tieR(ti) * p.f * Math.sqrt(cam.zoom) : sized ? dot(n, open() && st.layout === "network" ? 34 : st.layout === "planes" ? 19 : 25) * p.f * Math.sqrt(cam.zoom) : (open() && st.layout === "network" ? (n.k === "f" ? 1.25 : 0.72) : 1) * size(n) * p.f * (big ? 1.9 : on && hl ? 1.2 : 1) * Math.sqrt(cam.zoom); p.r = R; const glow = R + Math.min(R * 2.2, 20);
       ctx.globalAlpha = on ? 1 : 0.13;
       if (on && (hl || n.k !== "l" || !n.parent) && look === DARK) { const gr = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, glow); gr.addColorStop(0, c + "66"); gr.addColorStop(1, c + "00"); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(p.x, p.y, glow, 0, 7); ctx.fill(); }
-      ctx.fillStyle = c; ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, 7); ctx.fill();
-      if (sized && !big && n.id !== hover) { ctx.strokeStyle = look.bg; ctx.lineWidth = 1.5; ctx.stroke(); }
+      ctx.fillStyle = c; ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, 7); if (ti !== undefined && ti?.k !== "is" && ti?.k !== "least") { ctx.fillStyle = look.bg; ctx.fill(); ctx.strokeStyle = c; ctx.lineWidth = 1.8; ctx.stroke(); } else ctx.fill(); // hollow: upper limit or not disclosed
+      if (sized && ti === undefined && !big && n.id !== hover) { ctx.strokeStyle = look.bg; ctx.lineWidth = 1.5; ctx.stroke(); }
       if (big || n.id === hover) { ctx.strokeStyle = look.ink; ctx.lineWidth = 2; ctx.stroke(); } });
     label(order.filter(lit), S, focus);
     ctx.globalAlpha = 1;
@@ -353,10 +368,11 @@ export function createBrain(root, { isDark, sizes = () => null }) {
       const p = S.get(n.id), q = pri(n), tr = traits(); if (open() && st.layout === "planes" && n.id !== hover && (n.k === "f") !== (st.show === "f") && !focus) return; if (!tr && q === 7 && !focus && cam.zoom < 1.35) return; if (!tr && q === 6 && !focus && cam.zoom < 1.15 && st.layout !== "planes") return;
       const fs = q <= 1 ? 15 : q === 3 ? 13.5 : 12.5; ctx.font = `${q <= 3 && (q < 2 || !n.parent && n.k === "l") ? 700 : 400} ${fs}px ${FONT()}`;
       let name = n.n; if (tr) while (name.length > 8 && p.x + p.r + 5 + ctx.measureText(name).width > W - 34) name = `${name.replace(/…$/, "").slice(0, -1).trimEnd()}…`;
+      const tg = shareTag(tie(n)); if (tg) name += `  ${tg}`;
       const w = ctx.measureText(name).width, gap = p.r + 5, right = p.x >= W / 2, R = [p.x + gap, p.y], Lf = [p.x - gap - w, p.y], up = [p.x - w / 2, p.y - gap - fs * 0.45], dn = [p.x - w / 2, p.y + gap + fs * 0.45];
       const c = tr ? [R] : n.id === st.sel ? [dn, up, R, Lf] : [...(right ? [R, Lf] : [Lf, R]), ...(p.y < H / 2 ? [up, dn] : [dn, up]), [R[0], p.y - 13], [Lf[0], p.y - 13], [R[0], p.y + 13], [Lf[0], p.y + 13]];
-      const clear = (b) => !flat() || !ns.some((o) => { const m = S.get(o.id); return o !== n && b[0] < m.x + m.r && b[2] > m.x - m.r && b[1] < m.y + m.r && b[3] > m.y - m.r; }); // names stay off other dots on the company map
-      const at = c.find(([x, y]) => { const b = [x - 2, y - fs * 0.55, x + w + 2, y + fs * 0.55]; return free(b) && clear(b); }) || (q <= 1 ? c[0] : null); if (!at) return;
+      const clear = (b) => (!flat() && !hl?.centre) || !ns.some((o) => { const m = S.get(o.id); return o !== n && b[0] < m.x + m.r && b[2] > m.x - m.r && b[1] < m.y + m.r && b[3] > m.y - m.r; }); // names stay off other dots on the company map
+      const at = c.find(([x, y]) => { const b = [x - 2, y - fs * 0.55, x + w + 2, y + fs * 0.55]; return free(b) && clear(b); }) || (flat() ? null : c.find(([x, y]) => free([x - 2, y - fs * 0.55, x + w + 2, y + fs * 0.55]))) || (q <= 1 ? c[0] : null); if (!at) return;
       const b = [at[0] - 2, at[1] - fs * 0.55, at[0] + w + 2, at[1] + fs * 0.55]; box.push(b); labels.push([b, n.id]);
       ctx.globalAlpha = 1; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.lineWidth = 3.5; ctx.strokeStyle = look.halo; ctx.strokeText(name, at[0], at[1]); ctx.fillStyle = q <= 1 ? look.ink : n.k === "f" ? look.ink : look[n.k]; ctx.fillText(name, at[0], at[1]); if (tr && b[2] + 26 < W) { ctx.font = `400 11px ${FONT()}`; ctx.fillStyle = look.dim; ctx.fillText(String(count(n)), at[0] + w + 7, at[1]); }
     });
@@ -381,9 +397,9 @@ export function createBrain(root, { isDark, sizes = () => null }) {
   cv.addEventListener("wheel", (e) => { e.preventDefault(); idle = performance.now(); cam.tz = Math.max(0.5, Math.min(3.2, cam.tz * Math.exp(-e.deltaY * 0.0012))); loop(); }, { passive: false });
   const hide = () => tip.classList.add("hidden");
   function show(i, x, y) {
-    const n = g.ix[i], k = kindOf(i); tip.replaceChildren(h("strong", null, n.n), h("span", null, k === "f" ? `${d.firms[n.n].short}${size$[n.n] ? ` · ${big$(size$[n.n])}` : ""}` : k === "l" ? `${n.parent ? n.parent + " · " : ""}${plural(companiesIn(d, g, n.n, st.cuts).size, "company", "companies")}` : `${k === "p" ? (n.view === "risk" ? "Risk location" : "Place of writing") : KIND[k]} · ${plural(topicFirms(d, g, i).size, "company", "companies")}`));
+    const n = g.ix[i], k = kindOf(i); tip.replaceChildren(h("strong", null, n.n), h("span", null, k === "f" ? `${d.firms[n.n].short}` : k === "l" ? `${n.parent ? n.parent + " · " : ""}${plural(companiesIn(d, g, n.n, st.cuts).size, "company", "companies")}` : `${k === "p" ? (n.view === "risk" ? "Risk location" : "Place of writing") : KIND[k]} · ${plural(topicFirms(d, g, i).size, "company", "companies")}`));
     if (k === "f" && g.dist && open()) { const x = (sc ? sc.near(n.n) : closest(d, n.n)).slice(0, 2); tip.append(h("span", null, `Closest: ${x.map((y) => `${y.n} ${Math.round(y.v)}%`).join(", ")}`)); }
-    const c = hl?.centre && i !== hl.centre && g.edges.find((e) => e.e && ((e.a === i && e.b === hl.centre) || (e.b === i && e.a === hl.centre))); if (c) tip.append(h("span", null, money(c.e)));
+    const c = hl?.centre && i !== hl.centre && g.edges.find((e) => e.e && ((e.a === i && e.b === hl.centre) || (e.b === i && e.a === hl.centre))); const ts = i !== hl?.centre && hl ? tie(n) : undefined; if (ts !== undefined) tip.append(h("span", null, `${nameOf(k === "f" ? hl.centre : i)}: ${shareText(ts)}${ts ? ` of ${nameOf(k === "f" ? i : hl.centre)} premium` : ""}`)); else if (c) tip.append(h("span", null, money(c.e)));
     tip.classList.remove("hidden"); tip.style.left = `${Math.min(x + 14, W - 250)}px`; tip.style.top = `${y > H - 90 ? y - 74 : y + 14}px`;
   }
 
@@ -399,9 +415,9 @@ export function createBrain(root, { isDark, sizes = () => null }) {
       Object.entries(n).filter(([v, c]) => c >= 5 && !/^not /.test(v)).sort((a, b) => b[1] - a[1]).forEach(([v]) => { const o = h("option", null, v[0].toUpperCase() + v.slice(1)); o.value = v; o.selected = st.cuts[k] === v; s.append(o); });
       s.addEventListener("change", () => { st.cuts[k] = s.value; refresh(); cutBox.querySelectorAll("select")[1 + CUTS.findIndex((c) => c[0] === k)].focus(); }); lab.append(s); return lab;
     }));
-    if (open() && st.layout === "network") key.replaceChildren(h("span", "sb-keynote", st.show === "f" ? `${sc ? `Closer companies are more alike in premium mix, business model, size and home market. Links show the three closest scoring ${LINKED}% or more.` : g.dist ? `Closer companies have more of the premium mix in common. Links show the three closest, at ${CLOSE}% or more in common.` : "Each company links to the three with the most similar lines of business, calculated from the notes."}${sizeMax ? " Dot area shows net premium earned." : ""}` : "The number beside each characteristic is the count of companies in it."));
+    if (open() && st.layout === "network") key.replaceChildren(h("span", "sb-keynote", st.show === "f" ? `${sc ? `Closer companies are more alike in premium mix, business model, size and home market. Links show the three closest scoring ${LINKED}% or more.` : g.dist ? `Closer companies have more of the premium mix in common. Links show the three closest, at ${CLOSE}% or more in common.` : "Each company links to the three with the most similar lines of business, calculated from the notes."}${sizeMax ? ` Dot area shows gross premium written${net$.size ? `; net for ${[...net$].join(" and ")}` : ""}.` : ""}` : "The number beside each characteristic is the count of companies in it."));
     if (sc && flat()) { const k = h("span", "sb-mixkey"); HOMES.forEach(([n, a, b]) => { const s = h("span"), i = h("i"); i.style.background = look === DARK ? b : a; i.style.borderRadius = "50%"; s.append(i, n); k.append(s); }); key.append(k); }
-    if (!(open() && st.layout === "network")) key.replaceChildren(h("span", "sb-keyhead", "Connections"), ...LAYERS.map(([k, l], j) => { const lab = h("label"), c = h("input"), i = h("i"); c.type = "checkbox"; c.checked = st.layers[k]; i.style.background = look[EDGE[k]]; c.addEventListener("change", () => { st.layers[k] = c.checked; refresh(); key.querySelectorAll("input")[j].focus(); }); lab.append(c, i, l); return lab; }), h("span", "sb-keynote", `Blue dots are companies${sizeMax ? ", sized by net premium earned" : ""}. Dashed: written, no separate premium figure.`));
+    if (!(open() && st.layout === "network")) key.replaceChildren(h("span", "sb-keyhead", "Connections"), ...LAYERS.map(([k, l], j) => { const lab = h("label"), c = h("input"), i = h("i"); c.type = "checkbox"; c.checked = st.layers[k]; i.style.background = look[EDGE[k]]; c.addEventListener("change", () => { st.layers[k] = c.checked; refresh(); key.querySelectorAll("input")[j].focus(); }); lab.append(c, i, l); return lab; }), h("span", "sb-keynote", hasShare(d) && hl?.centre && "fl".includes(kindOf(hl.centre)) ? "Percentages show share of company premium. Dot size follows the share. Hollow dots and dashed lines: upper limit (≤) or not disclosed. ≥: minimum." : `Blue dots are companies${sizeMax ? ", sized by gross premium written" : ""}. Dashed: ${hasShare(d) ? "share of premium not reported exactly" : "written, no separate premium figure"}.`));
     status.textContent = vis.cut ? `${plural([...vis.on].filter((i) => kindOf(i) === "f").length, "company", "companies")} · ${vis.n} of ${d.entries.length} company-line pairs match` : `Click to open · ${flat() ? "drag to move" : "drag to rotate · shift-drag to move"} · scroll to zoom`;
   }
 
@@ -420,14 +436,35 @@ export function createBrain(root, { isDark, sizes = () => null }) {
   const groups = (es) => [["Net premium written", (e) => /^net/.test(e.basis)], ["Gross premium written", (e) => /^gross/.test(e.basis)], ["Other basis", (e) => !/^(net|gross)/.test(e.basis)]].map(([l, f]) => [l, es.filter((e) => typeof e.prem === "number" && f(e)).sort(byPrem)]).concat([["No separate figure", es.filter((e) => typeof e.prem !== "number")]]).filter(([, a]) => a.length);
   const why = (e) => [e.pnote ? `${e.pnote[0].toUpperCase()}${e.pnote.slice(1)}.`.replace(/\.\.$/, ".") : "", e.md].filter(Boolean).join(" ");
 
+  const amount = (e) => (typeof e.prem === "number" ? `${usd(e.prem)} ${e.basis.replace(/^(gross|net) written$/, "$1 premium written")} in nine months.` : "");
+  // "not separate" describes the nine-month tables; a share from another document replaces the remark
+  const whyS = (e) => [amount(e), e.share && !e.share.inside && /^not (separate|disclosed)/.test(e.pnote) ? "" : e.pnote ? `${e.pnote[0].toUpperCase()}${e.pnote.slice(1)}.`.replace(/\.\.$/, ".") : "", e.md].filter(Boolean).join(" ");
+  const lineRow = (e, name) => [[link(id("l", e.l), name), e.share ? shareText({ v: e.share.v, k: e.share.inside ? "most" : "is" }) : "Not disclosed", chg(e.chg)], whyS(e)];
+  const byShare = (a, b) => (b.share?.v ?? -1) - (a.share?.v ?? -1);
+  const track = (v, k) => { const t = h("div", `sb-track${k === "most" ? " most" : ""}`), i = h("i"); i.style.width = `${Math.max(0.7, Math.min(100, v))}%`; t.append(i); return t; };
+  const basisTag = (f) => { const b = d.firms[f].mix.basis; return /^gross/.test(b) ? "" : /^net/.test(b) ? "Net premium" : b === "earned" ? "Earned premium" : `${b[0].toUpperCase()}${b.slice(1)}`; };
+  function shareList(n, fs) { // companies in a line, ranked by share of their own premium
+    const a = fs.map((f) => [f, shareOf(d, f, n)]), sure = a.filter(([, s]) => s && s.k !== "most").sort((x, y) => y[1].v - x[1].v || x[0].localeCompare(y[0])), lim = a.filter(([, s]) => s?.k === "most").sort((x, y) => y[1].v - x[1].v), no = a.filter(([, s]) => !s).map(([f]) => f), max = Math.max(...a.map(([, s]) => s?.v || 0)), out = [];
+    const row = ([f, s]) => { const e = d.entries.find((x) => x.f === f && x.l === n), r = h("div", "sb-sharerow"), sub = s.rows && s.rows.length > 1 ? s.rows.slice(0, 3).map(([l, v]) => `${l} ${pct(v)}`).join(" · ") : s.inside && e?.pnote ? `${e.pnote[0].toUpperCase()}${e.pnote.slice(1)}` : basisTag(f); r.append(link(id("f", f)), track((s.v / max) * 100, s.k), h("b", null, shareText(s))); if (sub) r.append(h("small", null, sub)); r.addEventListener("click", (ev) => { if (!ev.target.closest("button")) select(id("f", f)); }); return r; };
+    const box = (rows) => { const b = h("div", "sb-shares"); b.append(...rows.map(row)); return b; };
+    if (sure.length) out.push(head(`Share of company premium in ${n}`, sure.length), box(sure));
+    if (lim.length) out.push(head("Upper limit only", lim.length), h("p", "sb-foot", `${n} sits inside a larger reported line. The share of the larger line is shown.`), box(lim));
+    if (no.length) out.push(head("Share not disclosed", no.length), chips(no.map((f) => [id("f", f)])));
+    out.push(h("p", "sb-foot", "Calculated from the latest premium mix of each company. Gross premium written unless marked. Bars compare companies with each other. Periods differ by company; the company page gives the period."));
+    return out;
+  }
+
   // What one company does in the line, place or business model being viewed.
   function connectionCard() {
     const [f, t] = kindOf(st.sel) === "f" ? [st.sel, st.from] : [st.from, st.sel], c = connection(d, g, nameOf(f), t), box = h("section", "sb-conn"), top = h("div", "sb-row"), fn = nameOf(f), tn = nameOf(t);
     const x = btn("sb-x", "×", () => { st.from = null; refresh(); }); x.setAttribute("aria-label", `Close the ${fn} and ${tn} connection`); top.append(h("h4", null, `${fn} · ${tn}`), x); box.append(top);
     if (c.model !== undefined) { box.append(note(c.model)); return box; }
+    if (kindOf(t) === "l" && hasShare(d)) {
+      const s = shareOf(d, fn, tn), big = h("p", "sb-big"); big.append(h("b", null, s ? shareText(s) : "Not disclosed"), h("span", null, s ? ` of ${fn} premium is ${tn}` : `: share of ${fn} premium in ${tn}`)); box.append(big); if (s) box.append(track(s.v, s.k), h("p", "sb-foot", `${mixBasis(fn)}.${s.k === "most" ? ` Upper limit: ${tn} sits inside a larger reported line.` : s.k === "least" ? " Minimum: some premium is not split by line." : ""}`));
+    }
     if (c.facts.length) { const dl = h("dl"); c.facts.forEach(([a, b]) => { const v = h("dd"); v.append(note(b)); dl.append(h("dt", null, a), v); }); box.append(dl); }
     const bullets = (title, a) => { if (!a.length) return; box.append(h("h5", null, title)); const u = h("div", "sb-pts"); a.forEach((m) => u.append(note(m))); box.append(u); };
-    if (kindOf(t) === "l") { if (c.lines.length) { const tb = table([tn, "9M 2026 premium", "Change"], c.lines.map((e) => [[link(id("l", e.l), e.l === tn && g.kids[tn] ? `${tn} as a whole` : e.l), money(e), chg(e.chg)], why(e)])); tb.classList.add("num"); box.append(tb); } bullets("Remarks", c.remarks.map((m) => m.replace(/^\s*(-|\d+\.) /, ""))); return box; }
+    if (kindOf(t) === "l") { if (hasShare(d) && c.lines.length === 1 && c.lines[0].l === tn) { const e = c.lines[0]; box.append(note(`${typeof e.chg === "number" ? `**Growth:** ${chg(e.chg)}. ` : ""}${whyS(e)}`)); } else if (c.lines.length) { const nm = (e) => (e.l === tn && g.kids[tn] ? `${tn} as a whole` : e.l), tb = hasShare(d) ? table([tn, "Share", "Growth"], [...c.lines].sort(byShare).map((e) => lineRow(e, nm(e)))) : table([tn, "9M 2026 premium", "Change"], c.lines.map((e) => [[link(id("l", e.l), nm(e)), money(e), chg(e.chg)], why(e)])); tb.classList.add("num"); box.append(tb); } bullets("Remarks", c.remarks.map((m) => m.replace(/^\s*(-|\d+\.) /, ""))); return box; }
     bullets(`From the ${fn} profile`, c.profile.map(([, m]) => m)); bullets("Remarks", c.remarks.map((m) => m.replace(/^\s*(-|\d+\.) /, "")));
     if (c.lines.length) box.append(h("h5", null, `Lines naming ${tn}`), table(["Line", "Detail"], c.lines.map((e) => [[link(id("l", e.l)), note(why(e))]])));
     bullets("Not known", c.unknown.map(([, m]) => m));
@@ -459,16 +496,17 @@ export function createBrain(root, { isDark, sizes = () => null }) {
     out.push(h("p", "sb-foot", `Percent in common: the smaller of the two shares in every line, added up. Calculated. Text under each bar shows the largest lines in common.${loose >= 1 ? ` ${Math.round(loose)}% of ${n} premium is not split by line or sits in other specialty, and never counts as common, so the figures are minimums.` : ""} Periods and premium bases differ by company.`)); return out;
   }
   const bySize = (a, b) => (size$[b] ?? -1) - (size$[a] ?? -1) || a.localeCompare(b);
-  const sizeNote = () => h("p", "sb-foot", `Size is net premium earned across the whole company, ${sizeLabel}, from the same data as the other tabs. Chubb includes life insurance and Old Republic includes title insurance. Hiscox, Lancashire and Conduit report half-yearly, so figures run to June, and use IFRS 17, which is not fully comparable.`);
-  const sizeTable = (fs, col, val) => { const t = table(["Company", ...(sizeMax ? ["Net premium earned, all lines"] : []), col], fs.map((f) => [[link(id("f", f)), ...(sizeMax ? [big$(size$[f])] : []), val(f)]])); if (sizeMax) t.classList.add("sized"); return t; };
+  const sizeNote = () => h("p", "sb-foot", `Companies are listed by size: gross premium written, ${sizeLabel}, from the same data as the other tabs${net$.size ? `; net premium earned for ${[...net$].join(" and ")}, with no gross figure in the data` : ""}. Hiscox, Lancashire and Conduit report half-yearly, so figures run to June.`);
+  const topLines = (f) => (g.dist || sc ? d.firms[f].mix.rows.filter(([l]) => !/^(Segment|Reinsurance), not split$/.test(l)).sort((a, b) => b[2] - a[2]).slice(0, 2).map(([l, , v]) => `${l} ${pct(v)}`).join(", ") : "");
+  const sizeTable = (fs, col, val, top) => table(["Company", ...(top && hasMix(d) ? ["Largest lines, share of premium"] : []), col], fs.map((f) => [[link(id("f", f)), ...(top && hasMix(d) ? [topLines(f)] : []), val(f)]]));
   function company(n) {
     const f = d.firms[n], es = d.entries.filter((e) => e.f === n && passes(e, st.cuts)), out = [h("p", "sb-lead", f.one[0].toUpperCase() + f.one.slice(1))], model = d.models.find((m) => m.firms.includes(n));
-    if (size$[n]) { const all = Object.keys(size$).sort(bySize); out.push(h("p", "sb-size", `Net premium earned: ${big$(size$[n])}`)); out.at(-1).append(h("span", null, ` ${sizeLabel} · #${all.indexOf(n) + 1} of ${all.length} by size`)); }
+    if (size$[n]) { const all = Object.keys(size$).sort(bySize); out.push(h("p", "sb-size", `${net$.has(n) ? "Net premium earned" : "Gross premium written"}: ${big$(size$[n])}`)); out.at(-1).append(h("span", null, ` ${sizeLabel} · #${all.indexOf(n) + 1} of ${all.length} by size`)); }
     if (d.homes?.[n]) { const p = h("p", "sb-size", "Home market: "); p.append(h("span", null, d.homes[n])); out.push(p); }
     if (g.dist) out.push(...mixView(n));
     if (model) out.push(head("Business model"), chips([[id("m", model.name)]]));
     out.push(head("Lines of business", es.length));
-    Object.keys(d.lines).filter((l) => !d.lines[l].parent).forEach((p) => { const a = es.filter((e) => (d.lines[e.l].parent || e.l) === p); if (!a.length) return; const t = table([p, "9M 2026 premium", "Change"], a.sort((x, y) => (x.l === p ? -1 : y.l === p ? 1 : 0) || byPrem(x, y)).map((e) => [[link(id("l", e.l), e.l === p ? `${p}, reported as a whole` : e.l), money(e), chg(e.chg)], why(e)])); t.classList.add("num"); out.push(t); });
+    Object.keys(d.lines).filter((l) => !d.lines[l].parent).forEach((p) => { const a = es.filter((e) => (d.lines[e.l].parent || e.l) === p); if (!a.length) return; const ms = shareOf(d, n, p), t = hasShare(d) ? table([`${p}${ms ? `: ${shareText(ms)}` : ""}`, "Share", "Growth"], a.sort((x, y) => byShare(x, y) || x.l.localeCompare(y.l)).map((e) => lineRow(e, e.l === p ? `${p}, reported as a whole` : e.l))) : table([p, "9M 2026 premium", "Change"], a.sort((x, y) => (x.l === p ? -1 : y.l === p ? 1 : 0) || byPrem(x, y)).map((e) => [[link(id("l", e.l), e.l === p ? `${p}, reported as a whole` : e.l), money(e), chg(e.chg)], why(e)])); t.classList.add("num"); out.push(t); });
     out.push(h("p", "sb-foot", "Premium under Delegated and capital structures repeats premium shown in other lines."));
     ["risk", "written"].forEach((v) => { const a = g.nodes.filter((x) => x.k === "p" && x.view === v && d.places[x.n].links[n]).map((x) => [x.id, d.places[x.n].links[n].length > 60 ? "" : d.places[x.n].links[n]]); if (a.length) out.push(head(v === "risk" ? "Risk location" : "Place of writing"), placeChips(a)); if (a.some(([x]) => isIn(x))) out.push(h("p", "sb-foot", "State shares are part of the United States share. Measures can differ, so the profile gives the basis.")); });
     if (f.base) out.push(h("p", "sb-foot", `Firm based in ${f.base}.`));
@@ -483,18 +521,22 @@ export function createBrain(root, { isDark, sizes = () => null }) {
     const l = d.lines[n], kids = g.kids[n] || [], es = d.entries.filter((e) => e.l === n && passes(e, st.cuts)), all = companiesIn(d, g, n, st.cuts), out = [];
     if (l.parent) { const p = h("p", "sb-path"); p.append(link(id("l", l.parent)), ` › ${n}`); out.push(p); }
     out.push(h("p", "sb-lead", l.one));
-    if (kids.length) {
+    if (hasShare(d)) {
+      if (kids.length) out.push(head("Lines inside", kids.length), chips(kids.map((k) => [id("l", k), String(companiesIn(d, g, k, st.cuts).size)])));
+      out.push(...shareList(n, [...all.keys()]));
+      if (es.length) { const x = h("details", "sb-tree"); x.append(h("summary", null, kids.length ? `Premium and notes, companies reporting ${n} as a whole` : "Premium and notes by company")); groups(es).forEach(([lab, a]) => { const t = table([lab, "9M 2026", "Growth"], a.map((e) => [[link(id("f", e.f)), typeof e.prem === "number" ? usd(e.prem) : "–", chg(e.chg)], whyS(e).replace(amount(e), "").trim()])); t.classList.add("num"); x.append(t); }); out.push(x); }
+    } else if (kids.length) {
       out.push(head("Lines inside", kids.length), chips(kids.map((k) => [id("l", k), String(companiesIn(d, g, k, st.cuts).size)])));
       out.push(head("Companies", all.size)); const cell = (f) => { const c = h("div", "sb-in"); all.get(f).forEach((e) => c.append(e.l === n ? h("span", null, `${n} as a whole`) : link(id("l", e.l)))); return c; }; out.push(sizeTable([...all.keys()].sort(bySize), "Lines written", cell)); if (sizeMax) out.push(sizeNote());
       if (es.length) out.push(head(`Reported at ${n} level`, es.length));
     } else out.push(head("Companies", es.length));
-    groups(es).forEach(([lab, a]) => { const t = table([lab, "9M 2026", "Change"], a.map((e) => [[link(id("f", e.f)), typeof e.prem === "number" ? usd(e.prem) : "–", chg(e.chg)], why(e)])); t.classList.add("num"); out.push(t); });
+    if (!hasShare(d)) groups(es).forEach(([lab, a]) => { const t = table([lab, "9M 2026", "Change"], a.map((e) => [[link(id("f", e.f)), typeof e.prem === "number" ? usd(e.prem) : "–", chg(e.chg)], why(e)])); t.classList.add("num"); out.push(t); });
     if (l.parent) { const has = new Set(es.map((e) => e.f)), w = d.entries.filter((e) => e.l === l.parent && !has.has(e.f) && passes(e, st.cuts)); if (w.length) out.push(head(`${l.parent} reported only as a whole`, w.length), chips(w.map((e) => [id("f", e.f)])), h("p", "sb-foot", `${n} is not confirmed or ruled out for these companies.`)); }
     return out;
   }
   function topic(i) {
     const n = nameOf(i), out = [];
-    if (kindOf(i) === "m") { const m = d.models.find((x) => x.name === n), fs = m.firms.filter((f) => vis.on.has(id("f", f))).sort(bySize); out.push(h("p", "sb-lead", m.note), head("Companies", fs.length), sizeTable(fs, "Description", (f) => d.firms[f].short), ...(sizeMax ? [sizeNote()] : []), h("p", "sb-foot", "Grouping is a reading of the filings, not a company disclosure.")); const p = h("p", "sb-foot"); p.append(btn("sb-link", "Open the full firm comparison", () => select(id("c", "Firm comparison")))); out.push(p); }
+    if (kindOf(i) === "m") { const m = d.models.find((x) => x.name === n), fs = m.firms.filter((f) => vis.on.has(id("f", f))).sort(bySize); out.push(h("p", "sb-lead", m.note), head("Companies", fs.length), sizeTable(fs, "Description", (f) => d.firms[f].short, true), ...(sizeMax ? [sizeNote()] : []), h("p", "sb-foot", "Grouping is a reading of the filings, not a company disclosure.")); const p = h("p", "sb-foot"); p.append(btn("sb-link", "Open the full firm comparison", () => select(id("c", "Firm comparison")))); out.push(p); }
     else { const p = d.places[n], a = Object.entries(p.links).filter(([f]) => vis.on.has(id("f", f))), up = g.ix[i].parent, kids = g.kids[n] || [];
       if (up) { const q = h("p", "sb-path"); q.append(link(id("p", up)), ` › ${n}`); out.push(q); }
       out.push(h("p", "sb-lead", p.view === "risk" ? `Location of the insured risk: ${n}.` : `Place where the business is written: ${n}. The insured risk can sit elsewhere.`), ...(kids.length ? [head("States inside", kids.length), chips(kids.map((k) => [id("p", k), String(Object.keys(d.places[k].links).length)])), h("p", "sb-foot", "States with a page in the library. Other states are in the full profile.")] : []), head("Companies", a.length), sizeTable(a.map(([f]) => f), p.view === "risk" ? "Share or amount" : "Role", (f) => p.links[f]), ...(sizeMax ? [sizeNote()] : []), h("p", "sb-foot", "Shares use different bases. The full profile states the basis for each company.")); }
@@ -513,13 +555,13 @@ export function createBrain(root, { isDark, sizes = () => null }) {
         const all = MIX.flatMap(([m]) => [...new Set(F.flatMap((f) => d.firms[f].mix.rows.filter((r) => r[1] === m).map((r) => r[0])))]), of = (f, l) => d.firms[f].mix.rows.find((r) => r[0] === l)?.[2];
         out.push(table(["Share by line", ...F], all.map((l) => [[l, ...F.map((f) => (of(f, l) ? `${of(f, l).toFixed(1)}%` : "–"))]])), h("p", "sb-foot", "Periods and premium bases differ by company, so only shares are compared."), head("Lines of business"));
       }
-      out.push(h("p", "sb-lead", `${plural(shared, "line")} in common.`), table(["Line of business", ...p.firms], ls.map(([l, a]) => [[link(id("l", l)), ...a.map((e) => (e ? (typeof e.prem === "number" ? money(e) : "Written") : "–"))]])), h("p", "sb-foot", `Net and gross premium are not comparable. ${dash}`));
+      out.push(h("p", "sb-lead", `${plural(shared, "line")} in common.`), table(["Line of business", ...p.firms], ls.map(([l, a]) => [[link(id("l", l)), ...a.map((e) => (e ? (hasShare(d) ? (shareOf(d, e.f, l) ? shareText(shareOf(d, e.f, l)) : "Written") : typeof e.prem === "number" ? money(e) : "Written") : "–"))]])), h("p", "sb-foot", `${hasShare(d) ? "Share of company premium. Written: share not disclosed." : "Net and gross premium are not comparable."} ${dash}`));
     } else if (p.C.length) out.push(table(["Company", ...p.T.map(nameOf)], p.C.map((c) => [[link(c), ...p.sets.map((s) => (s.has(nameOf(c)) ? "Yes" : "–"))]])), h("p", "sb-foot", dash));
     else out.push(head("Companies in all of the pinned items", p.firms.length), p.firms.length ? table(["Company", "Description"], p.firms.map((f) => [[link(id("f", f)), d.firms[f].short]])) : h("p", "sb-lead", "No company sits in all of the pinned items."));
     return out;
   }
   function home() {
-    if (st.show === "f") return [h("p", "sb-lead", "Select a company to see its lines, places and business model."), head("Companies", [...vis.on].filter((i) => kindOf(i) === "f").length), sizeTable(Object.keys(d.firms).filter((f) => vis.on.has(id("f", f))).sort(bySize), "Description", (f) => d.firms[f].short), ...(sizeMax ? [sizeNote()] : [])];
+    if (st.show === "f") return [h("p", "sb-lead", "Select a company to see its lines, places and business model."), head("Companies", [...vis.on].filter((i) => kindOf(i) === "f").length), sizeTable(Object.keys(d.firms).filter((f) => vis.on.has(id("f", f))).sort(bySize), "Description", (f) => d.firms[f].short, true), ...(sizeMax ? [sizeNote()] : [])];
     const out = [h("p", "sb-lead", `${plural(Object.keys(d.firms).length, "company", "companies")}, ${Object.keys(d.lines).length} lines of business and ${g.nodes.filter((x) => x.k === "p" && !x.parent).length} places, connected. Select any item to see the companies in it.`), head("Lines of business")];
     Object.keys(d.lines).filter((l) => !d.lines[l].parent).forEach((p) => { const b = h("details", "sb-tree"), s = h("summary", null, p); s.append(h("span", null, plural(companiesIn(d, g, p, st.cuts).size, "company", "companies"))); b.append(s, chips([[id("l", p), "all"], ...(g.kids[p] || []).map((k) => [id("l", k), String(companiesIn(d, g, k, st.cuts).size)])])); out.push(b); });
     const ms = head("Business models");
@@ -546,10 +588,11 @@ export function createBrain(root, { isDark, sizes = () => null }) {
 
   // ----- search -----
   let hits = [], at = -1;
+  const leaders = (l) => { if (!hasShare(d)) return ""; const a = [...companiesIn(d, g, l).keys()].map((f) => [f, shareOf(d, f, l)]).filter(([, s]) => s && s.k !== "most").sort((x, y) => y[1].v - x[1].v).slice(0, 3); return a.length ? ` · ${a.map(([f, s]) => `${f} ${pct(s.v)}`).join(", ")}` : ""; };
   function searchFor(q) {
     q = q.trim().toLowerCase(); if (!q) return [];
     const score = (n) => { const nm = n.n.toLowerCase(), tk = n.k === "f" ? d.firms[n.n].tk.toLowerCase() : "", al = ALIAS[n.id] || ""; return tk === q || nm === q ? 0 : nm.startsWith(q) ? 1 : tk.startsWith(q) ? 2 : nm.split(/[\s,&-]+/).some((w) => w.startsWith(q)) || ` ${al}`.includes(` ${q}`) ? 3 : nm.includes(q) ? 4 : 9; };
-    const a = g.nodes.map((n) => [score(n), n]).filter(([s]) => s < 9).sort((x, y) => x[0] - y[0] || (x[1].parent ? 1 : 0) - (y[1].parent ? 1 : 0)).slice(0, 9).map(([, n]) => ({ id: n.id, sub: n.k === "f" ? `${d.firms[n.n].tk} · ${d.firms[n.n].short}` : n.k === "l" ? `${n.parent || "Main line"} · ${plural(companiesIn(d, g, n.n).size, "company", "companies")}` : n.parent ? `${KIND[n.k]} · ${n.parent}` : KIND[n.k] }));
+    const a = g.nodes.map((n) => [score(n), n]).filter(([s]) => s < 9).sort((x, y) => x[0] - y[0] || (x[1].parent ? 1 : 0) - (y[1].parent ? 1 : 0)).slice(0, 9).map(([, n]) => ({ id: n.id, sub: n.k === "f" ? `${d.firms[n.n].tk} · ${d.firms[n.n].short}` : n.k === "l" ? `${n.parent || "Main line"} · ${plural(companiesIn(d, g, n.n).size, "company", "companies")}${leaders(n.n)}` : n.parent ? `${KIND[n.k]} · ${n.parent}` : KIND[n.k] }));
     if (q.length >= 3 && a.length < 9) { const seen = new Set(a.map((x) => x.id)); const text = (s) => s.replace(/\(\[\[Sources[^\]]*\]\]\)/g, "").replace(/\[\[(?:[A-Z][\w ]* - )?([^\]|#]*)[^\]|]*(?:\|([^\]]*))?\]\]/g, (_, x, y) => y || x).replace(/[*#|]+/g, " ").replace(/\s+/g, " ");
       for (const n of g.nodes) { if (a.length >= 12) break; const md = n.k === "f" ? d.firms[n.n].md : n.k === "l" ? d.lines[n.n].md : n.k === "p" ? d.places[n.n].md : ""; if (seen.has(n.id) || !md) continue; const t = text(md), k = t.toLowerCase().indexOf(q); if (k >= 0) a.push({ id: n.id, sub: `…${t.slice(Math.max(0, k - 30), k + q.length + 50).trim()}…`, full: true }); } }
     return a;
@@ -570,8 +613,8 @@ export function createBrain(root, { isDark, sizes = () => null }) {
     get data() { return d; },
     setData(x) { d = x; sc = null; g = buildGraph(d); pos = { network: networkLayout(g), firms: companyLayout(g), planes: planeLayout(g) }; cur.clear(); Object.assign(st, { sel: null, from: null, doc: null, pins: [], hist: [] }); },
     show() {
-      if (!d) return; const s = sizes(); size$ = {}; sizeLabel = s?.label || "";
-      if (s) Object.entries(d.firms).forEach(([n, f]) => { const t = Object.keys(TICKER).find((k) => TICKER[k] === f.tk) || f.tk, v = s.by[t] ?? s.by[f.tk]; if (typeof v === "number" && v > 0) size$[n] = v; });
+      if (!d) return; const s = sizes(); size$ = {}; net$ = new Set(); sizeLabel = s?.label || "";
+      if (s) Object.entries(d.firms).forEach(([n, f]) => { const t = Object.keys(TICKER).find((k) => TICKER[k] === f.tk) || f.tk, v = s.by[t] ?? s.by[f.tk]; if (typeof v === "number" && v > 0) { size$[n] = v; if (s.net?.includes(t) || s.net?.includes(f.tk)) net$.add(n); } });
       sizeMax = Math.max(0, ...Object.values(size$)); d.entries.forEach((e) => { e.band = bandOf(size$[e.f]); }); if (!sizeMax) st.cuts.band = "";
       const now = JSON.stringify(size$); if (sc === null || now !== seen$) { seen$ = now; sc = scorer(d, size$); if (sc) { closeness(g, sc); pos.firms = companyLayout(g, (a, b) => (dot(a, 34) + dot(b, 34) + 16) / 330); cur.clear(); } }
       refresh();

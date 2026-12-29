@@ -1005,8 +1005,9 @@ $("iSort").addEventListener("change", (e) => { state.ist.sort = e.target.value; 
 let brain = null, brainRow = null;
 // Company size on the map: the tracker's own trailing twelve months, so the figure matches every other tab.
 function brainSizes() {
-  if (!state.data) return null; const p = latestPeriod(state.data), rows = compute(state.data, { type: "TTM", ...p }).rows.filter((r) => r.qWithData >= 4 && typeof r.detail.npe === "number");
-  return rows.length ? { label: `trailing twelve months to Q${p.q} ${p.fy}`, by: Object.fromEntries(rows.map((r) => [r.ticker, r.detail.npe])) } : null;
+  // Gross premium written, or net premium earned for a company with no gross figure (listed in net).
+  if (!state.data) return null; const p = latestPeriod(state.data), num = (v) => typeof v === "number" && v > 0, rows = compute(state.data, { type: "TTM", ...p }).rows.filter((r) => r.qWithData >= 4 && (num(r.detail.gpw) || num(r.detail.npe)));
+  return rows.length ? { label: `trailing twelve months to Q${p.q} ${p.fy}`, by: Object.fromEntries(rows.map((r) => [r.ticker, num(r.detail.gpw) ? r.detail.gpw : r.detail.npe])), net: rows.filter((r) => !num(r.detail.gpw)).map((r) => r.ticker) } : null;
 }
 async function renderBrainTab() {
   const row = state.lbRow; if (!row) return;
