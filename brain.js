@@ -13,7 +13,7 @@ const kindName = (n) => (n.k === "d" && n.view === "mkt" ? "Market" : KIND[n.k])
 const CUTS = [["mkt", "Market"], ["type", "Type"], ["size", "Customer size"], ["tail", "Tail"], ["dist", "Distribution"]];
 // Distribution and market labels on each company line, grouped so each can be opened like a line of business.
 const TRAITS = [
-  { n: "Wholesale", view: "dist", vals: ["wholesale brokers"], unsure: ["independent brokers"], by: "wholesale brokers", re: /wholesale/i, one: "Business reaching the insurer through wholesale brokers, who place hard-to-place risks for retail agents and brokers." },
+  { n: "Wholesale", view: "dist", vals: ["wholesale brokers"], named: ["independent brokers", /RSG|Ryan|Am[Ww][Ii][Nn][Ss]|CRC/, /produced about (\d+)% of/], by: "wholesale brokers", re: /wholesale/i, one: "Business reaching the insurer through wholesale brokers, who place hard-to-place risks for retail agents and brokers." },
   { n: "Retail", view: "dist", vals: ["retail agents", "retail brokers", "independent agents"], by: "retail agents and brokers", re: /retail|independent agent|independent agencies/i, one: "Business reaching the insurer from agents and brokers who deal with the customer directly. Includes independent agents." },
   { n: "Managing general agents and programs", view: "dist", vals: ["managing general agents", "managing general agents and other delegated underwriters", "delegated underwriters", "program administrators", "agents with binding authority", "general agents"], by: "managing general agents and program administrators", re: /managing general|program (administrator|manager)|underwriting partner|delegated/i, pub: "Programs and delegated underwriting", one: "Business written by outside firms with authority to underwrite for the insurer." },
   { n: "London brokers", view: "dist", vals: ["London brokers"], by: "London brokers", re: /London|Lloyd/, one: "Business placed by brokers in the London market." },
@@ -27,12 +27,13 @@ const TRAIT = Object.fromEntries(TRAITS.map((t) => [t.n, t]));
 // Companies with a label, and limits on the share of premium. lo: lines carrying nothing else. hi: everything except lines known to lack the label.
 export function traitFirms(d, n) {
   const t = TRAIT[n], by = new Map(); if (!t) return by; const has = (e, v) => e[t.view].some((x) => v.includes(x)), real = (e) => e[t.view].filter((x) => !/^not /.test(x)), sum = (a) => a.reduce((s, e) => s + e.share.v, 0);
-  Object.keys(d.firms).forEach((f) => { const es = d.entries.filter((e) => e.f === f), mine = es.filter((e) => has(e, t.vals)), unsure = !!t.unsure && es.filter((e) => has(e, t.unsure)).length > mine.length; if (!mine.length && !unsure) return;
+  Object.keys(d.firms).forEach((f) => { const es = d.entries.filter((e) => e.f === f), dist = t.named ? d.firms[f].md.match(/## Distribution\n([\s\S]*?)(?=\n## |$)/)?.[1] || "" : "", big = t.named && es.some((e) => has(e, [t.named[0]])) && t.named[1].test(dist) ? +(dist.match(t.named[2])?.[1] || 0) : 0, mine = es.filter((e) => has(e, big ? [...t.vals, t.named[0]] : t.vals)), unsure = false; if (!mine.length) return;
     const known = es.filter((e) => e.share && !e.share.inside && (d.lines[e.l].parent || e.l) !== "Delegated and capital structures" && !/also counted in other rows/.test(e.pnote)), part = known.filter((e) => mine.includes(e)), all = sum(part), cover = sum(known);
     let lo = sum(part.filter((e) => real(e).every((x) => t.vals.includes(x)))), hi = cover >= 95 ? all : 100 - (cover - all);
     const pub = t.pub && es.find((e) => e.l === t.pub && e.share && !e.share.inside && (/^\d+% of/.test(e.pnote) || real(e).every((x) => t.vals.includes(x)))), stated = !!pub && /^\d+% of/.test(pub.pnote); if (pub) { if (stated) lo = hi = pub.share.v; else lo = Math.max(lo, pub.share.v); } // share published by the company
+    if (big) { lo = big; hi = 100; }
     const top = (v) => (v > 99.4 ? 100 : v); lo = top(lo); hi = Math.max(lo, top(hi)); if (hi - lo < 0.5) lo = hi;
-    by.set(f, { mine, of: es.length, unsure, lo, hi, known: !unsure && (all > 0 || !!pub) && !(lo === 0 && hi === 100), pub: stated }); });
+    by.set(f, { mine, of: es.length, unsure, lo, hi, big, known: !unsure && (all > 0 || !!pub) && !(lo === 0 && hi === 100), pub: stated }); });
   return by;
 }
 const ALIAS = {
@@ -343,7 +344,7 @@ export function createBrain(root, { isDark, sizes = () => null }) {
     return out;
   }
 
-  const reach = (t, f) => { const x = traitFirms(d, t).get(f); return !x?.known ? null : { v: x.hi, lo: x.lo, k: x.lo === x.hi ? "is" : x.lo ? "range" : "most", pub: x.pub }; };
+  const reach = (t, f) => { const x = traitFirms(d, t).get(f); return !x?.known ? null : { v: x.hi, lo: x.lo, big: x.big, k: x.lo === x.hi ? "is" : x.lo ? "range" : "most", pub: x.pub }; };
   // Share between the selected item and another dot, if one is a company and the other a line.
   const tie = (n) => { const c = hl?.centre; if (!c || c === n.id || !hasShare(d)) return undefined; const k = kindOf(c); if (k === "d" && n.k === "f") return reach(nameOf(c), n.n); return k === "l" && n.k === "f" ? shareOf(d, n.n, nameOf(c)) : k === "f" && n.k === "l" ? shareOf(d, nameOf(c), n.n) : undefined; };
   const firmLine = (e) => { if (e.k !== "entry" || !hasShare(d)) return e.firm; if (e.known === undefined) { const [f, l] = kindOf(e.a) === "f" ? [e.a, e.b] : [e.b, e.a], s = shareOf(d, nameOf(f), nameOf(l)); e.known = !!s && s.k !== "most"; } return e.known; };
@@ -492,9 +493,9 @@ export function createBrain(root, { isDark, sizes = () => null }) {
     if (c.model !== undefined) { box.append(note(c.model)); return box; }
     if (kindOf(t) === "d") {
       const T = TRAIT[tn], x = traitFirms(d, tn).get(fn), r = reach(tn, fn), big = h("p", "sb-big"), word = T.view === "mkt" ? "market" : "channel"; box.replaceChildren(top);
-      if (!x.unsure) { big.append(h("b", null, r ? shareText(r)[0].toUpperCase() + shareText(r).slice(1) : "Not disclosed"), h("span", null, `${r ? " of" : ": share of"} ${fn} premium ${T.view === "mkt" ? "written in" : "coming through"} ${T.by}`)); box.append(big); if (r) box.append(split2(r)); box.append(h("p", "sb-foot", r?.pub ? "Published by the company." : r?.k === "is" ? `No other ${word} listed for these lines.` : r ? `Limit, because some lines also use another ${word} or are not split.` : `Premium by ${word} not published.`)); }
+      if (!x.unsure) { big.append(h("b", null, r ? shareText(r)[0].toUpperCase() + shareText(r).slice(1) : "Not disclosed"), h("span", null, `${r ? " of" : ": share of"} ${fn} premium ${T.view === "mkt" ? "written in" : "coming through"} ${T.by}`)); box.append(big); if (r) box.append(split2(r)); box.append(h("p", "sb-foot", r?.pub ? "Published by the company." : r?.big ? "Low end: share of the three largest brokers, all wholesale. The type of the other brokers is not published." : r?.k === "is" ? `No other ${word} listed for these lines.` : r ? `Limit, because some lines also use another ${word} or are not split.` : `Premium by ${word} not published.`)); }
       else box.append(h("p", "sb-foot", "Filings say independent brokers, without wholesale or retail."));
-      const l = x.unsure ? [d.firms[fn].md.match(/## Distribution\n- (.*)/)?.[1]].filter(Boolean) : said(fn, T); if (l.length) box.append(note(l.join("\n\n")));
+      const l = x.unsure || r?.big ? [d.firms[fn].md.match(/## Distribution\n- (.*)/)?.[1]].filter(Boolean) : said(fn, T); if (l.length) box.append(note(l.join("\n\n")));
       if (x.mine.length) { const lab = (e) => e[T.view].filter((v) => !T.vals.includes(v)).join(", ") || "none", tb = table(["Line", "Share", T.view === "mkt" ? "Other markets" : "Other channels"], [...x.mine].sort(byShare).map((e) => [[link(id("l", e.l)), e.share ? shareText({ v: e.share.v, k: e.share.inside ? "most" : "is" }) : "Not disclosed", lab(e)]])); box.append(tb); }
       return box;
     }
@@ -581,7 +582,7 @@ export function createBrain(root, { isDark, sizes = () => null }) {
     const t = TRAIT[n], by = traitFirms(d, n), fs = [...by.keys()].filter((f) => vis.on.has(id("f", f))), word = t.view === "mkt" ? "market" : "channel", out = [h("p", "sb-lead", t.one)];
     const a = fs.map((f) => [f, by.get(f), reach(n, f)]), sure = a.filter(([, , r]) => r).sort((x, y) => y[2].lo - x[2].lo || y[2].v - x[2].v || x[0].localeCompare(y[0])), no = a.filter(([, x, r]) => !r && !x.unsure), un = a.filter(([, x]) => x.unsure);
     if (sure.length) {
-      const b = h("div", "sb-shares"); sure.forEach(([f, x, r]) => { const w = h("div", "sb-sharerow"); w.append(link(id("f", f)), split2(r), h("b", null, shareText(r)), h("small", null, r.pub ? "Published by the company" : `${x.mine.length} of ${x.of} lines`)); w.addEventListener("click", (ev) => { if (!ev.target.closest("button")) select(id("f", f)); }); b.append(w); });
+      const b = h("div", "sb-shares"); sure.forEach(([f, x, r]) => { const w = h("div", "sb-sharerow"); w.append(link(id("f", f)), split2(r), h("b", null, shareText(r)), h("small", null, r.pub ? "Published by the company" : r.big ? "Low end: three largest brokers, all wholesale" : `${x.mine.length} of ${x.of} lines`)); w.addEventListener("click", (ev) => { if (!ev.target.closest("button")) select(id("f", f)); }); b.append(w); });
       out.push(head(`Share of company premium: ${n}`, sure.length), b, h("p", "sb-foot", `Solid: lines with no other ${word} listed. Striped: lines also using another ${word}, or premium not split by line, so the exact share is not known. Calculated from the ${word}s listed for each line.`));
     }
     if (un.length) { out.push(head("Broker type not stated", un.length)); un.forEach(([f]) => { const w = h("div", "sb-said"); w.append(link(id("f", f)), note(`Filings say independent brokers, without wholesale or retail. ${d.firms[f].md.match(/## Distribution\n- (.*)/)?.[1] || ""}`)); out.push(w); }); }
