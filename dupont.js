@@ -60,11 +60,11 @@ export function renderDupontShapes(container, ctx) {
   const rates = list.flatMap((d) => E.map((e) => d.r.m[e.rate])), uw = list.map((d) => d.r.m.uw_margin), q1 = quantile(uw, 0.25), q3 = quantile(uw, 0.75), cap = 3 * (q3 - q1);
   const hi = Math.max(0.05, Math.min(Math.max(...rates), Math.max(q3 + cap, 0.1))), lo = Math.min(0, Math.max(Math.min(...rates), Math.min(q1 - cap, -0.05)));
   const cut = (v) => Math.max(lo, Math.min(hi, v)), maxLev = Math.max(...list.map((d) => d.r.m.op_lev + d.r.m.core_lev));
-  const shape = (g, m, x, y0, u, hh, gap) => E.map((e) => {
+  const shape = (g, m, x, y0, u, hh, gap, min = 0) => E.map((e) => {
     const l = m[e.lev], v = m[e.rate], H = Math.max(1, Math.abs(cut(v)) * hh), y = v < 0 ? y0 : y0 - H, fill = v < 0 ? LOSS : e.color, a = x;
     el("rect", { x: a, y, width: Math.max(1, Math.min(1, l) * u), height: H, fill }, g);
     if (l > 1) el("rect", { x: a + u, y, width: (l - 1) * u, height: H, fill, "fill-opacity": 0.4 }, g);
-    x += l * u + gap; return { x: a, w: l * u, top: v < 0 ? y0 : y, bot: v < 0 ? y + H : y0 };
+    x += Math.max(l * u, min) + gap; return { x: a, w: l * u, top: v < 0 ? y0 : y, bot: v < 0 ? y + H : y0 };
   });
   const W = Math.max(container.clientWidth || 1100, 760) - 40;
 
@@ -74,20 +74,27 @@ export function renderDupontShapes(container, ctx) {
     [...list].sort((a, b) => (b.r.t === self) - (a.r.t === self) || nm(a.r.t).localeCompare(nm(b.r.t))).forEach((d) => { const o = h("option", null, `${nm(d.r.t)} (${d.r.t})`); o.value = d.r.t; if (d === cur) o.selected = true; sel.append(o); });
     sel.addEventListener("change", () => { st.dpA = sel.value; onState(); document.getElementById("dpCompany")?.focus({ preventScroll: true }); });
     lab.append(sel); bar.append(lab, h("span", "viz-sub", "or click any company below")); card.append(bar);
-    const { r, x: sp } = cur, m = r.m, side = 300, L = 52, gap = 66, u = (W - side - L - gap - 20) / maxLev, hh = 150 / (hi - lo), y0 = 62 + hi * hh, base = y0 - lo * hh, H = base + 68;
+    // Text sits at each rectangle's left edge, so the gap allows for the longest line. On a narrow page the table goes underneath.
+    const { r, x: sp } = cur, m = r.m, stack = W < 1080, side = stack ? 0 : 300, L = 100, gap = 112, tx = 285, room = W - side - L - gap - 20;
+    const u = Math.min(...list.map(({ r: { m: k } }) => Math.min(room / (k.op_lev + k.core_lev), (room - tx) / Math.max(k.op_lev, k.core_lev)))), hh = 150 / (hi - lo), y0 = 84 + hi * hh, base = y0 - lo * hh, H0 = base + 104, H = H0 + (stack ? 175 : 0);
     const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${nm(r.t)}: ${pts(sp.total)} ROE points, ${shareTxt(sp)} from leverage` });
     text(svg, 0, 18, nm(r.t), { fill: INK.primary, "font-size": 16, "font-weight": 700 });
-    const B = shape(svg, m, L, y0, u, hh, gap);
-    E.forEach((e, i) => { const b = B[i], mid = b.x + b.w / 2, yb = base + 14;
-      text(svg, b.x - 6, (b.top + b.bot) / 2 + 4, pct(m[e.rate], 1), { "text-anchor": "end", class: "num" });
-      text(svg, mid, b.top - 8, `${pts(m[e.roe])} points`, { "text-anchor": "middle", fill: INK.primary, "font-size": 13, "font-weight": 700, class: "num" });
+    const B = shape(svg, m, L, y0, u, hh, gap, tx);
+    E.forEach((e, i) => { const b = B[i], yb = base + 14, bold = { fill: INK.primary, "font-size": 13, "font-weight": 700, class: "num" }, v = m[e.rate], lv = m[e.lev], fill = v < 0 ? LOSS : e.color, my = (b.top + b.bot) / 2;
+      text(svg, b.x, b.top - 27, e.label, { fill: INK.primary, "font-size": 14, "font-weight": 700 });
+      text(svg, b.x, b.top - 9, `${pct(v, e.d)} × ${x2(lv)} = ${pts(m[e.roe])} points of ROE`, bold);
+      text(svg, b.x - 8, my - 8, pct(v, e.d), { ...bold, "text-anchor": "end" });
+      [i ? "investment" : "underwriting", e.rateName].forEach((l, j) => text(svg, b.x - 8, my + 6 + j * 13, l, { "text-anchor": "end", "font-size": 11 }));
       el("line", { x1: b.x, x2: b.x + b.w, y1: yb, y2: yb, stroke: INK.muted }, svg); [b.x, b.x + b.w].forEach((q) => el("line", { x1: q, x2: q, y1: yb - 4, y2: yb + 4, stroke: INK.muted }, svg));
-      text(svg, Math.max(mid, L + 40), yb + 20, `${x2(m[e.lev])} leverage`, { "text-anchor": "middle", fill: INK.primary, "font-size": 13, "font-weight": 700, class: "num" });
-      text(svg, Math.max(mid, L + 40), yb + 37, `$${m[e.lev].toFixed(2)} of ${i ? "investments per $1 of equity" : "premium"}`, { "text-anchor": "middle", class: "num" });
+      text(svg, b.x, yb + 20, `${x2(lv)} leverage`, bold);
+      text(svg, b.x, yb + 37, `$${lv.toFixed(2)} of ${i ? "investments" : "premium"} per $1 of equity`, { class: "num" });
+      [[1, `${lv < 1 ? "At 1.0x leverage" : "First $1"}: ${pts(v)} points`], [0.4, `${lv < 1 ? "Effect of leverage below 1.0x" : "Leverage"}: ${pts(m[e.roe] - v)} points`]].forEach(([o, l], j) => { const y = yb + 58 + j * 18;
+        if (lv >= 1) el("rect", { x: b.x, y: y - 9, width: 10, height: 10, fill, "fill-opacity": o }, svg);
+        text(svg, b.x + (lv >= 1 ? 16 : 0), y, l, { class: "num" }); });
     });
-    el("line", { x1: L, x2: B[1].x + B[1].w, y1: y0, y2: y0, stroke: INK.muted }, svg);
-    const X = W - side + 20, R = W - 4; let y = 48;
-    text(svg, X, 18, "Where the return comes from", { fill: INK.primary, "font-weight": 700 }); text(svg, R, 18, "ROE points", { "text-anchor": "end", fill: INK.muted, "font-size": 11 });
+    B.forEach((b) => el("line", { x1: b.x, x2: b.x + b.w, y1: y0, y2: y0, stroke: INK.muted }, svg));
+    const X = stack ? L : W - side + 20, R = stack ? L + 300 : W - 4, T0 = stack ? H0 + 18 : 18; let y = T0 + 30;
+    text(svg, X, T0, "Where the return comes from", { fill: INK.primary, "font-weight": 700 }); text(svg, R, T0, "ROE points", { "text-anchor": "end", fill: INK.muted, "font-size": 11 });
     [["Underwriting margin", m.uw_margin], [`Underwriting leverage (${x2(m.op_lev)})`, m.c_uw - m.uw_margin], ["Core investment yield", m.core_yield], [`Core investment leverage (${x2(m.core_lev)})`, m.c_core - m.core_yield]].forEach(([l, v]) => { text(svg, X, y, l); text(svg, R, y, pts(v), { "text-anchor": "end", class: "num", fill: INK.primary }); y += 21; });
     el("line", { x1: X, x2: R, y1: y - 13, y2: y - 13, stroke: INK.axis }, svg); y += 5;
     text(svg, X, y, "Total", { fill: INK.primary, "font-weight": 700 }); text(svg, R, y, pts(sp.total), { "text-anchor": "end", class: "num", fill: INK.primary, "font-weight": 700 });
