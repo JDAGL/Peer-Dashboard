@@ -73,7 +73,7 @@ function companyView(c, view, start, end) {
   const ayQ = (n, exCat) => { const cr = at(c.m.cr, n), p = at(c.m.pydr, n); if (cr === null || p === null) return null; return cr - p - (exCat ? at(c.m.catr, n) ?? 0 : 0); };
   const ay = (exCat) => {
     if (fullRatio("pydr") === null) return null;
-    const a = ytdAt("cr"), b = ytdAt("pydr"), k = ytdAt("catr");
+    const a = ytdAt("cr"), b = ytdAt("pydr"), k = fullRatio("catr");
     if (ytdView && a !== null && b !== null) return a - b - (exCat ? k ?? 0 : 0);
     return weighted((n) => ayQ(n, exCat));
   };
