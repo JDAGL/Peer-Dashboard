@@ -7,10 +7,36 @@ const usd = (v) => `$${v.toLocaleString("en-US", { maximumFractionDigits: 1 })}M
 const chg = (v) => (typeof v === "number" ? `${v > 0 ? "+" : ""}${v.toFixed(1)}%` : "–");
 const id = (k, n) => `${k}:${n}`, nameOf = (i) => i.slice(2), kindOf = (i) => i[0];
 
-const KIND = { f: "Company", l: "Line of business", m: "Business model", p: "Geography" };
-const LAYERS = [["entry", "Lines of business"], ["model", "Business models"], ["risk", "Risk location"], ["written", "Place of writing"], ["rival", "Named competitors"]];
+const KIND = { f: "Company", l: "Line of business", m: "Business model", p: "Geography", d: "Distribution" };
+const LAYERS = [["entry", "Lines of business"], ["model", "Business models"], ["risk", "Risk location"], ["written", "Place of writing"], ["trait", "Distribution and market"], ["rival", "Named competitors"]];
+const kindName = (n) => (n.k === "d" && n.view === "mkt" ? "Market" : KIND[n.k]);
 const CUTS = [["mkt", "Market"], ["type", "Type"], ["size", "Customer size"], ["tail", "Tail"], ["dist", "Distribution"]];
+// Distribution and market labels on each company line, grouped so each can be opened like a line of business.
+const TRAITS = [
+  { n: "Wholesale", view: "dist", vals: ["wholesale brokers"], unsure: ["independent brokers"], by: "wholesale brokers", re: /wholesale/i, one: "Business reaching the insurer through wholesale brokers, who place hard-to-place risks for retail agents and brokers." },
+  { n: "Retail", view: "dist", vals: ["retail agents", "retail brokers", "independent agents"], by: "retail agents and brokers", re: /retail|independent agent|independent agencies/i, one: "Business reaching the insurer from agents and brokers who deal with the customer directly. Includes independent agents." },
+  { n: "Managing general agents and programs", view: "dist", vals: ["managing general agents", "managing general agents and other delegated underwriters", "delegated underwriters", "program administrators", "agents with binding authority", "general agents"], by: "managing general agents and program administrators", re: /managing general|program (administrator|manager)|underwriting partner|delegated/i, pub: "Programs and delegated underwriting", one: "Business written by outside firms with authority to underwrite for the insurer." },
+  { n: "London brokers", view: "dist", vals: ["London brokers"], by: "London brokers", re: /London|Lloyd/, one: "Business placed by brokers in the London market." },
+  { n: "Reinsurance brokers", view: "dist", vals: ["reinsurance brokers"], by: "reinsurance brokers", re: /[Rr]einsurance/, one: "Reinsurance placed by brokers acting for insurers." },
+  { n: "Direct and digital", view: "dist", vals: ["direct", "digital partners", "affinity groups"], by: "direct sales, digital partners and affinity groups", re: /\bdirect\b|digital|affinity|employee agents/i, one: "Business sold straight to the customer, or through digital partners and affinity groups." },
+  { n: "Partner insurers", view: "dist", vals: ["partner insurers", "partner companies"], by: "partner insurers", re: /partner insurer|partner compan/i, one: "Business that starts with another insurer." },
+  { n: "E&S", view: "mkt", vals: ["E&S"], by: "the excess and surplus market", one: "Excess and surplus market: US risks the standard market declines, written with free choice of price and terms." },
+  { n: "Admitted", view: "mkt", vals: ["admitted"], by: "the admitted market", one: "Standard US market: insurers licensed by each state, with regulated prices and forms." },
+];
+const TRAIT = Object.fromEntries(TRAITS.map((t) => [t.n, t]));
+// Companies with a label, and limits on the share of premium. lo: lines carrying nothing else. hi: everything except lines known to lack the label.
+export function traitFirms(d, n) {
+  const t = TRAIT[n], by = new Map(); if (!t) return by; const has = (e, v) => e[t.view].some((x) => v.includes(x)), real = (e) => e[t.view].filter((x) => !/^not /.test(x)), sum = (a) => a.reduce((s, e) => s + e.share.v, 0);
+  Object.keys(d.firms).forEach((f) => { const es = d.entries.filter((e) => e.f === f), mine = es.filter((e) => has(e, t.vals)), unsure = !!t.unsure && es.filter((e) => has(e, t.unsure)).length > mine.length; if (!mine.length && !unsure) return;
+    const known = es.filter((e) => e.share && !e.share.inside && (d.lines[e.l].parent || e.l) !== "Delegated and capital structures" && !/also counted in other rows/.test(e.pnote)), part = known.filter((e) => mine.includes(e)), all = sum(part), cover = sum(known);
+    let lo = sum(part.filter((e) => real(e).every((x) => t.vals.includes(x)))), hi = cover >= 95 ? all : 100 - (cover - all);
+    const pub = t.pub && es.find((e) => e.l === t.pub && e.share && !e.share.inside && (/^\d+% of/.test(e.pnote) || real(e).every((x) => t.vals.includes(x)))), stated = !!pub && /^\d+% of/.test(pub.pnote); if (pub) { if (stated) lo = hi = pub.share.v; else lo = Math.max(lo, pub.share.v); } // share published by the company
+    const top = (v) => (v > 99.4 ? 100 : v); lo = top(lo); hi = Math.max(lo, top(hi)); if (hi - lo < 0.5) lo = hi;
+    by.set(f, { mine, of: es.length, unsure, lo, hi, known: !unsure && (all > 0 || !!pub) && !(lo === 0 && hi === 100), pub: stated }); });
+  return by;
+}
 const ALIAS = {
+  "d:Wholesale": "wholesale brokers wholesaler", "d:Retail": "retail agents retail brokers independent agents", "d:Managing general agents and programs": "mga program administrators delegated authority", "d:Direct and digital": "online affinity", "d:E&S": "excess and surplus lines non-admitted nonadmitted", "d:Admitted": "standard market",
   "f:WRB": "w. r. berkley wr berkley", "f:RenRe": "renaissancere renaissance re", "f:Fidelis": "pelagos fihl", "f:Hartford": "the hartford", "f:American Financial Group": "great american afg", "f:Axis": "axis capital", "f:Everest": "everest re",
   "l:Management liability": "d&o directors and officers epl employment practices", "l:Professional liability": "e&o errors and omissions", "l:Excess casualty": "umbrella excess liability", "l:General casualty": "gl general liability",
   "l:Workers' compensation": "workers comp wc", "l:Property catastrophe reinsurance": "prop cat property cat", "l:Professional and financial lines": "finpro", "l:Programs and delegated underwriting": "mga managing general agents", "l:Commercial auto": "trucking",
@@ -24,8 +50,8 @@ export function shareOf(d, f, l) {
   const s = d.lines[l].parent && d.entries.find((e) => e.f === f && e.l === l)?.share; return s ? { v: s.v, k: s.inside ? "most" : "is", inside: s.inside } : null;
 }
 const pct = (v) => (v >= 10 ? `${Math.round(v)}%` : `${v.toFixed(1)}%`);
-export const shareText = (s) => (!s ? "Not disclosed" : `${{ is: "", most: "up to ", least: "at least " }[s.k]}${pct(s.v)}`);
-const shareTag = (s) => (!s ? "" : `${{ is: "", most: "≤", least: "≥" }[s.k]}${pct(s.v)}`);
+export const shareText = (s) => (!s ? "Not disclosed" : `${{ is: "", most: "up to ", least: "at least ", range: `${pct(s.lo ?? 0)} to ` }[s.k]}${pct(s.v)}`);
+const shareTag = (s) => (!s ? "" : `${{ is: "", most: "≤", least: "≥", range: `${pct(s.lo ?? 0).replace("%", "")}–` }[s.k]}${pct(s.v)}`);
 
 // Company size: gross premium written over twelve months, from the tracker behind the other tabs; net premium earned if gross is not published. $ millions.
 const BANDS = [["large", "Over $10B", 10000], ["mid", "$2B to $10B", 2000], ["small", "Under $2B", 0]], bandOf = (v) => (typeof v === "number" ? BANDS.find((b) => v >= b[2])[0] : "");
@@ -93,6 +119,7 @@ export function buildGraph(d) {
   nodes.filter((n) => n.parent).forEach((n) => edges.push({ a: id(n.k, n.parent), b: n.id, k: n.k === "p" ? "area" : "tree", firm: true }));
   d.models.forEach((m) => m.firms.forEach((f) => edges.push({ a: id("m", m.name), b: id("f", f), k: "model", firm: true })));
   Object.entries(d.places).forEach(([n, p]) => Object.keys(p.links).forEach((f) => edges.push({ a: id("f", f), b: id("p", n), k: p.view, firm: true })));
+  TRAITS.forEach((t) => { const by = traitFirms(d, t.n); if (!by.size) return; add("d", t.n, { view: t.view }); by.forEach((x, f) => edges.push({ a: id("f", f), b: id("d", t.n), k: "trait", firm: !x.unsure })); });
   const seen = new Set(); d.rivals.forEach(([a, b]) => { const key = [a, b].sort().join("|"); if (!seen.has(key)) { seen.add(key); edges.push({ a: id("f", a), b: id("f", b), k: "rival", firm: true }); } });
   const kids = {}; nodes.forEach((n) => { if (n.parent) (kids[n.parent] ||= []).push(n.n); });
   // Companies linked to the three with the most premium mix in common. Older libraries hold no premium mix and use the share of lines in common.
@@ -111,7 +138,7 @@ export function companiesIn(d, g, line, cuts = {}) {
   return by;
 }
 const topicFirms = (d, g, i, cuts) => { const all = topicAll(d, g, i, cuts || {}); if (kindOf(i) === "l" || !cuts || !Object.values(cuts).some(Boolean)) return all; const ok = new Set(d.entries.filter((e) => passes(e, cuts)).map((e) => e.f)); return new Set([...all].filter((f) => ok.has(f))); };
-const topicAll = (d, g, i, cuts) => { const n = nameOf(i); return kindOf(i) === "l" ? new Set(companiesIn(d, g, n, cuts).keys()) : kindOf(i) === "m" ? new Set(d.models.find((m) => m.name === n)?.firms || []) : new Set(Object.keys(d.places[n]?.links || {})); };
+const topicAll = (d, g, i, cuts) => { const n = nameOf(i); return kindOf(i) === "l" ? new Set(companiesIn(d, g, n, cuts).keys()) : kindOf(i) === "m" ? new Set(d.models.find((m) => m.name === n)?.firms || []) : kindOf(i) === "d" ? new Set([...traitFirms(d, n)].filter(([, x]) => !x.unsure).map(([f]) => f)) : new Set(Object.keys(d.places[n]?.links || {})); };
 
 // ---------- One company's connection to one line, place or business model ----------
 // Everything the notes say about the pair: rows and remarks on the topic page, plus lines of the company page that name the place.
@@ -145,7 +172,7 @@ export function connection(d, g, f, topic) {
 function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; }
 function networkLayout(g) {
   const r = rng(7), N = g.nodes, P = N.map(() => { const u = r() * 2 - 1, t = r() * 6.283, s = Math.sqrt(1 - u * u); return [s * Math.cos(t), s * Math.sin(t), u]; }), at = new Map(N.map((n, i) => [n.id, i]));
-  const rest = { sim: 0.42, entry: 0.75, tree: 0.3, area: 0.28, model: 0.35, risk: 0.9, written: 0.9 }, pull = { sim: 0.05, entry: 0.012, tree: 0.12, area: 0.16, model: 0.09, risk: 0.012, written: 0.012 };
+  const rest = { trait: 0.9, sim: 0.42, entry: 0.75, tree: 0.3, area: 0.28, model: 0.35, risk: 0.9, written: 0.9 }, pull = { trait: 0.006, sim: 0.05, entry: 0.012, tree: 0.12, area: 0.16, model: 0.09, risk: 0.012, written: 0.012 };
   for (let it = 0; it < 320; it++) {
     const cool = 1 - it / 340, F = P.map((p) => p.map((v) => -v * 0.012));
     for (let i = 0; i < N.length; i++) for (let j = i + 1; j < N.length; j++) { const v = [0, 1, 2].map((c) => P[i][c] - P[j][c]), q = v[0] ** 2 + v[1] ** 2 + v[2] ** 2 + 0.01, f = 0.0065 / q; for (let c = 0; c < 3; c++) { F[i][c] += v[c] * f; F[j][c] -= v[c] * f; } }
@@ -155,7 +182,7 @@ function networkLayout(g) {
   const mean = [0, 1, 2].map((c) => P.reduce((a, p) => a + p[c], 0) / P.length), R = P.map((p) => Math.hypot(...p.map((v, c) => v - mean[c]))).sort((a, b) => a - b), s = 1 / R[Math.floor(R.length * 0.92)];
   return Object.fromEntries(N.map((n, i) => { const v = P[i].map((x, c) => (x - mean[c]) * s), L = Math.hypot(...v), k = L > 1 ? 1 / L : 1; return [n.id, v.map((x) => x * k)]; }));
 }
-export const PLANES = [["m", "Business models", -0.93, 0.62], ["f", "Companies", -0.31, 1.12], ["l", "Lines of business", 0.31, 1.12], ["p", "Geography", 0.93, 0.62]];
+export const PLANES = [["m", "Business models, distribution", -0.93, 0.62], ["f", "Companies", -0.31, 1.12], ["l", "Lines of business", 0.31, 1.12], ["p", "Geography", 0.93, 0.62]];
 // Companies alone. With a premium mix the map is flat, and distance follows the share NOT in common (stress majorization); otherwise linked companies pull together in 3D.
 function companyLayout(g, gap) {
   const N = g.nodes.filter((n) => n.k === "f"), spread = (at) => Object.fromEntries(Object.entries(at).map(([i, [x, y, z]]) => [i, [x * 1.08, y * 1.3, z * 1.08]]));
@@ -178,6 +205,7 @@ function traitLayout(g, W, H) {
   const cols = [[["Lines of business", ["Casualty", "Property", "Package lines"]]], [["", ["Specialty", "Professional and financial lines", "Delegated and capital structures"]]]].map((c) => c.map(([t, ns]) => [t, L.filter((n) => ns.includes(n.n)).sort((a, b) => ns.indexOf(a.n) - ns.indexOf(b.n))]));
   L.filter((n) => !cols.some((c) => c[0][1].includes(n))).forEach((n) => cols[1][0][1].push(n));
   cols.push([["Risk location", P.filter((n) => n.view === "risk")], ["Place of writing", P.filter((n) => n.view === "written")], ["Business models", N("m")]]);
+  cols[1].push(["Distribution and market", N("d")]);
   const tall = Math.max(...cols.map((c) => c.reduce((s, [, ns]) => s + 1.5 + ns.reduce((a, n) => a + rows(n) + (g.kids[n.n] ? 0.5 : 0), 0), 0))), step = Math.min(30, (H - 52) / tall), X = [0.035, 0.325, 0.6];
   cols.forEach((c, i) => { let y = 18; c.forEach(([t, ns]) => { heads.push([t, X[i] * W, y]); y += step * 1.15; ns.forEach((n) => { at[n.id] = [X[i] * W + 8, y]; y += step; (g.kids[n.n] || []).forEach((k) => { at[`${n.k}:${k}`] = [X[i] * W + 30, y]; y += step; }); if (g.kids[n.n]) y += step * 0.5; }); y += step * 0.35; }); });
   return { at, heads };
@@ -186,6 +214,7 @@ function planeLayout(g) {
   const out = {}, put = (n, a, r, y) => (out[n.id] = [Math.cos(a) * r, y, Math.sin(a) * r]), of = (k) => g.nodes.filter((n) => n.k === k), y = Object.fromEntries(PLANES.map((p) => [p[0], p[2]])), ang = {};
   const F = of("f"); F.forEach((n, i) => { ang[n.id] = (i / F.length) * 6.283; put(n, ang[n.id], 1.06, y.f); });
   of("m").forEach((n) => { const fs = F.filter((f) => f.model === n.n), a = fs.reduce((s, f) => s + ang[f.id], 0) / (fs.length || 1); put(n, a, 0.55, y.m); });
+  of("d").forEach((n, i, a) => put(n, (i / a.length) * 6.283 + 0.2, 0.98, y.m));
   const kids = of("l").filter((n) => n.parent); kids.forEach((n, i) => { ang[n.id] = (i / kids.length) * 6.283; put(n, ang[n.id], 1.06, y.l); });
   of("l").filter((n) => !n.parent).forEach((n) => { const c = kids.filter((k) => k.parent === n.n); put(n, c.reduce((s, k) => s + ang[k.id], 0) / (c.length || 1), 0.55, y.l); });
   const pl = of("p"), main = pl.filter((n) => !n.parent); main.forEach((n, i) => { ang[n.n] = (i / main.length) * 6.283; put(n, ang[n.n], 0.36, y.p); }); pl.filter((n) => n.parent).forEach((n, i, a) => put(n, ang[n.parent] + (i - (a.length - 1) / 2) * 0.42, 0.62, y.p));
@@ -225,15 +254,15 @@ export function renderNote(box, md, go) {
 }
 
 // ---------- Tab ----------
-const DARK = { bg: "#05060a", ink: "#f4f4f0", dim: "#98989f", f: "#04acf5", l: "#ffa028", m: "#c58cff", p: "#2fd98a", rival: "#ff5f8f", plane: "rgba(255,255,255,.035)", ring: "rgba(255,255,255,.13)", halo: "#05060a" };
-const LIGHT = { bg: "#fbfbfd", ink: "#1c1c2b", dim: "#6b6a72", f: "#0b6fb8", l: "#c26a00", m: "#7a3fc0", p: "#14804f", rival: "#c4245c", plane: "rgba(35,33,94,.035)", ring: "rgba(35,33,94,.16)", halo: "#fbfbfd" };
-const EDGE = { sim: "f", entry: "l", tree: "l", area: "p", model: "m", risk: "p", written: "p", rival: "rival" };
+const DARK = { bg: "#05060a", ink: "#f4f4f0", dim: "#98989f", f: "#04acf5", l: "#ffa028", m: "#c58cff", p: "#2fd98a", d: "#e3e04c", rival: "#ff5f8f", plane: "rgba(255,255,255,.035)", ring: "rgba(255,255,255,.13)", halo: "#05060a" };
+const LIGHT = { bg: "#fbfbfd", ink: "#1c1c2b", dim: "#6b6a72", f: "#0b6fb8", l: "#c26a00", m: "#7a3fc0", p: "#14804f", d: "#6f6a00", rival: "#c4245c", plane: "rgba(35,33,94,.035)", ring: "rgba(35,33,94,.16)", halo: "#fbfbfd" };
+const EDGE = { sim: "f", entry: "l", tree: "l", area: "p", model: "m", risk: "p", written: "p", trait: "d", rival: "rival" };
 
 export function createBrain(root, { isDark, sizes = () => null }) {
   let size$ = {}, sizeLabel = "", sizeMax = 0, sc = null, seen$ = "", net$ = new Set(); // sizes by company name; sc is the closeness score
   let d = null, g = null, pos = null, look = DARK, raf = 0, hl = null, vis = null, W = 0, H = 0, hover = null, drag = null, idle = 0, labels = [];
   const still = matchMedia("(prefers-reduced-motion:reduce)").matches;
-  const st = { sel: null, from: null, doc: null, pins: [], hist: [], show: "f", layout: "network", layers: { entry: true, model: true, risk: true, written: true, rival: false }, cuts: {}, view: "summary" };
+  const st = { sel: null, from: null, doc: null, pins: [], hist: [], show: "f", layout: "network", layers: { entry: true, model: true, risk: true, written: true, trait: true, rival: false }, cuts: {}, view: "summary" };
   const cam = { yaw: 0.5, pitch: 0.28, zoom: 1, px: 0, py: 0, tz: 1 }, cur = new Map();
 
   // ----- frame -----
@@ -256,9 +285,10 @@ export function createBrain(root, { isDark, sizes = () => null }) {
   // ----- selection -----
   const go = { id: (k, n, sec) => (k === "s" ? d.sources[n] : k === "c" ? d.comparison : g.ix[id(k, n)]) ? { id: id(k, n), sec } : null, open: (i, sec) => select(i, sec) };
   // The company and topic behind the current step, so a page opened from a company starts with that company.
+  const joined = (i, f) => topicFirms(d, g, i, {}).has(f) || (kindOf(i) === "d" && traitFirms(d, nameOf(i)).has(f));
   function trail(i) {
-    if (kindOf(i) === "f") return st.sel && kindOf(st.sel) !== "f" && topicFirms(d, g, st.sel, {}).has(nameOf(i)) ? st.sel : null;
-    const f = !st.sel ? null : kindOf(st.sel) === "f" ? st.sel : st.from; return f && topicFirms(d, g, i, {}).has(nameOf(f)) ? f : null;
+    if (kindOf(i) === "f") return st.sel && kindOf(st.sel) !== "f" && joined(st.sel, nameOf(i)) ? st.sel : null;
+    const f = !st.sel ? null : kindOf(st.sel) === "f" ? st.sel : st.from; return f && joined(i, nameOf(f)) ? f : null;
   }
   function select(i, sec, fresh) {
     if ("sc".includes(kindOf(i))) { if (st.doc !== i) st.hist.push({ sel: st.sel, from: st.from, doc: st.doc, view: st.view }); st.doc = i; refresh(sec); return; }
@@ -271,7 +301,7 @@ export function createBrain(root, { isDark, sizes = () => null }) {
   function visible() { // nodes and edges left after the layer switches and cuts
     const cut = Object.values(st.cuts).some(Boolean), E = g.edges.filter((e) => (e.k === "tree" ? st.layers.entry : e.k === "area" ? st.layers.risk : st.layers[e.k]) && (!e.e || passes(e.e, st.cuts)));
     const firms = cut ? new Set(d.entries.filter((e) => passes(e, st.cuts)).map((e) => id("f", e.f))) : null, on = new Set(), lines = new Set(E.filter((e) => e.k === "entry").map((e) => e.b));
-    g.nodes.forEach((n) => { if (n.k === "f" ? !firms || firms.has(n.id) : n.k === "l" ? st.layers.entry && (lines.has(n.id) || (g.kids[n.n] || []).some((c) => lines.has(id("l", c)))) : n.k === "m" ? st.layers.model : st.layers[n.view]) on.add(n.id); });
+    g.nodes.forEach((n) => { if (n.k === "f" ? !firms || firms.has(n.id) : n.k === "l" ? st.layers.entry && (lines.has(n.id) || (g.kids[n.n] || []).some((c) => lines.has(id("l", c)))) : n.k === "m" ? st.layers.model : n.k === "d" ? st.layers.trait : st.layers[n.view]) on.add(n.id); });
     if (open() && st.layout === "network") { // the opening map holds companies or characteristics, never both
       const keep = (i) => (kindOf(i) === "f") === (st.show === "f"); [...on].forEach((i) => keep(i) || on.delete(i));
       return { on, E: (st.show === "f" ? g.sim : E.filter((e) => e.k === "tree" || e.k === "area")).filter((e) => on.has(e.a) && on.has(e.b)), cut, n: d.entries.filter((e) => passes(e, st.cuts)).length };
@@ -313,10 +343,11 @@ export function createBrain(root, { isDark, sizes = () => null }) {
     return out;
   }
 
+  const reach = (t, f) => { const x = traitFirms(d, t).get(f); return !x?.known ? null : { v: x.hi, lo: x.lo, k: x.lo === x.hi ? "is" : x.lo ? "range" : "most", pub: x.pub }; };
   // Share between the selected item and another dot, if one is a company and the other a line.
-  const tie = (n) => { const c = hl?.centre; if (!c || c === n.id || !hasShare(d)) return undefined; const k = kindOf(c); return k === "l" && n.k === "f" ? shareOf(d, n.n, nameOf(c)) : k === "f" && n.k === "l" ? shareOf(d, nameOf(c), n.n) : undefined; };
+  const tie = (n) => { const c = hl?.centre; if (!c || c === n.id || !hasShare(d)) return undefined; const k = kindOf(c); if (k === "d" && n.k === "f") return reach(nameOf(c), n.n); return k === "l" && n.k === "f" ? shareOf(d, n.n, nameOf(c)) : k === "f" && n.k === "l" ? shareOf(d, nameOf(c), n.n) : undefined; };
   const firmLine = (e) => { if (e.k !== "entry" || !hasShare(d)) return e.firm; if (e.known === undefined) { const [f, l] = kindOf(e.a) === "f" ? [e.a, e.b] : [e.b, e.a], s = shareOf(d, nameOf(f), nameOf(l)); e.known = !!s && s.k !== "most"; } return e.known; };
-  const tieR = (s) => (s ? 5 + 2.1 * Math.sqrt(s.v) * (s.k === "most" ? 0.45 : 1) : 4); // dot size around the selected item
+  const tieR = (s) => (s ? 5 + 2.1 * Math.sqrt(s.k === "range" ? (s.lo + s.v) / 2 : s.v) * (s.k === "most" ? 0.45 : 1) : 4); // dot size around the selected item
 
   // ----- drawing -----
   const dot = (n, scale) => Math.max(3.6, scale * Math.sqrt((size$[n.n] || 0) / sizeMax)); // area in proportion to premium
@@ -351,7 +382,7 @@ export function createBrain(root, { isDark, sizes = () => null }) {
     order.forEach((n) => { const p = S.get(n.id), on = lit(n), c = n.k === "f" && sc && flat() ? homeTint(n.n) : look[n.k], big = n.id === st.sel || (n.id === st.from && !!hl) || (st.pins.includes(n.id) && (!hl || hl.set.has(n.id))), ti = on ? tie(n) : undefined, sized = sizeMax && n.k === "f" && n.id !== st.sel, R = ti !== undefined ? tieR(ti) * p.f * Math.sqrt(cam.zoom) : sized ? dot(n, open() && st.layout === "network" ? 34 : st.layout === "planes" ? 19 : 25) * p.f * Math.sqrt(cam.zoom) : (open() && st.layout === "network" ? (n.k === "f" ? 1.25 : 0.72) : 1) * size(n) * p.f * (big ? 1.9 : on && hl ? 1.2 : 1) * Math.sqrt(cam.zoom); p.r = R; const glow = R + Math.min(R * 2.2, 20);
       ctx.globalAlpha = on ? 1 : 0.13;
       if (on && (hl || n.k !== "l" || !n.parent) && look === DARK) { const gr = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, glow); gr.addColorStop(0, c + "66"); gr.addColorStop(1, c + "00"); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(p.x, p.y, glow, 0, 7); ctx.fill(); }
-      ctx.fillStyle = c; ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, 7); if (ti !== undefined && ti?.k !== "is" && ti?.k !== "least") { ctx.fillStyle = look.bg; ctx.fill(); ctx.strokeStyle = c; ctx.lineWidth = 1.8; ctx.stroke(); } else ctx.fill(); // hollow: upper limit or not disclosed
+      ctx.fillStyle = c; ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, 7); if (ti !== undefined && !["is", "least", "range"].includes(ti?.k)) { ctx.fillStyle = look.bg; ctx.fill(); ctx.strokeStyle = c; ctx.lineWidth = 1.8; ctx.stroke(); } else ctx.fill(); // hollow: upper limit or not disclosed
       if (sized && ti === undefined && !big && n.id !== hover) { ctx.strokeStyle = look.bg; ctx.lineWidth = 1.5; ctx.stroke(); }
       if (big || n.id === hover) { ctx.strokeStyle = look.ink; ctx.lineWidth = 2; ctx.stroke(); } });
     label(order.filter(lit), S, focus);
@@ -362,12 +393,12 @@ export function createBrain(root, { isDark, sizes = () => null }) {
   function near(i) { const set = new Set([i]), E = vis.E.filter((e) => e.a === i || e.b === i); E.forEach((e) => { set.add(e.a); set.add(e.b); }); return { set, E }; }
   const count = (n) => (n.k === "l" ? companiesIn(d, g, n.n, st.cuts) : topicFirms(d, g, n.id, st.cuts)).size;
   function label(ns, S, focus) { // most important first; a label is moved, then dropped, before it overlaps another
-    const pri = (n) => (n.id === hover ? 0 : n.id === st.sel || n.id === st.from || st.pins.includes(n.id) ? 1 : hl?.set.has(n.id) ? 2 : n.k === "l" && !n.parent ? 3 : n.k === "f" ? 4 : n.k === "p" ? 5 : n.k === "m" ? 6 : 7), box = []; labels = [];
+    const pri = (n) => (n.id === hover ? 0 : n.id === st.sel || n.id === st.from || st.pins.includes(n.id) ? 1 : hl?.set.has(n.id) ? 2 : n.k === "l" && !n.parent ? 3 : n.k === "f" ? 4 : n.k === "p" ? 5 : "md".includes(n.k) ? 6 : 7), box = []; labels = [];
     const dots = ns.map((n) => S.get(n.id)), free = (b) => !box.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]) && b[0] > 2 && b[2] < W - 2 && b[1] > 2 && b[3] < H - 2;
     [...ns].sort((a, b) => pri(a) - pri(b)).forEach((n) => {
       const p = S.get(n.id), q = pri(n), tr = traits(); if (open() && st.layout === "planes" && n.id !== hover && (n.k === "f") !== (st.show === "f") && !focus) return; if (!tr && q === 7 && !focus && cam.zoom < 1.35) return; if (!tr && q === 6 && !focus && cam.zoom < 1.15 && st.layout !== "planes") return;
       const fs = q <= 1 ? 15 : q === 3 ? 13.5 : 12.5; ctx.font = `${q <= 3 && (q < 2 || !n.parent && n.k === "l") ? 700 : 400} ${fs}px ${FONT()}`;
-      let name = n.n; if (tr) while (name.length > 8 && p.x + p.r + 5 + ctx.measureText(name).width > W - 34) name = `${name.replace(/…$/, "").slice(0, -1).trimEnd()}…`;
+      let name = n.n; if (tr) while (name.length > 8 && p.x + p.r + 5 + ctx.measureText(name).width > (p.x < W * 0.3 ? W * 0.325 : p.x < W * 0.58 ? W * 0.6 : W) - 34) name = `${name.replace(/…$/, "").slice(0, -1).trimEnd()}…`;
       const tg = shareTag(tie(n)); if (tg) name += `  ${tg}`;
       const w = ctx.measureText(name).width, gap = p.r + 5, right = p.x >= W / 2, R = [p.x + gap, p.y], Lf = [p.x - gap - w, p.y], up = [p.x - w / 2, p.y - gap - fs * 0.45], dn = [p.x - w / 2, p.y + gap + fs * 0.45];
       const c = tr ? [R] : n.id === st.sel ? [dn, up, R, Lf] : [...(right ? [R, Lf] : [Lf, R]), ...(p.y < H / 2 ? [up, dn] : [dn, up]), [R[0], p.y - 13], [Lf[0], p.y - 13], [R[0], p.y + 13], [Lf[0], p.y + 13]];
@@ -397,9 +428,9 @@ export function createBrain(root, { isDark, sizes = () => null }) {
   cv.addEventListener("wheel", (e) => { e.preventDefault(); idle = performance.now(); cam.tz = Math.max(0.5, Math.min(3.2, cam.tz * Math.exp(-e.deltaY * 0.0012))); loop(); }, { passive: false });
   const hide = () => tip.classList.add("hidden");
   function show(i, x, y) {
-    const n = g.ix[i], k = kindOf(i); tip.replaceChildren(h("strong", null, n.n), h("span", null, k === "f" ? `${d.firms[n.n].short}` : k === "l" ? `${n.parent ? n.parent + " · " : ""}${plural(companiesIn(d, g, n.n, st.cuts).size, "company", "companies")}` : `${k === "p" ? (n.view === "risk" ? "Risk location" : "Place of writing") : KIND[k]} · ${plural(topicFirms(d, g, i).size, "company", "companies")}`));
+    const n = g.ix[i], k = kindOf(i); tip.replaceChildren(h("strong", null, n.n), h("span", null, k === "f" ? `${d.firms[n.n].short}` : k === "l" ? `${n.parent ? n.parent + " · " : ""}${plural(companiesIn(d, g, n.n, st.cuts).size, "company", "companies")}` : `${k === "p" ? (n.view === "risk" ? "Risk location" : "Place of writing") : kindName(n)} · ${plural(topicFirms(d, g, i).size, "company", "companies")}`));
     if (k === "f" && g.dist && open()) { const x = (sc ? sc.near(n.n) : closest(d, n.n)).slice(0, 2); tip.append(h("span", null, `Closest: ${x.map((y) => `${y.n} ${Math.round(y.v)}%`).join(", ")}`)); }
-    const c = hl?.centre && i !== hl.centre && g.edges.find((e) => e.e && ((e.a === i && e.b === hl.centre) || (e.b === i && e.a === hl.centre))); const ts = i !== hl?.centre && hl ? tie(n) : undefined; if (ts !== undefined) tip.append(h("span", null, `${nameOf(k === "f" ? hl.centre : i)}: ${shareText(ts)}${ts ? ` of ${nameOf(k === "f" ? i : hl.centre)} premium` : ""}`)); else if (c) tip.append(h("span", null, money(c.e)));
+    const c = hl?.centre && i !== hl.centre && g.edges.find((e) => e.e && ((e.a === i && e.b === hl.centre) || (e.b === i && e.a === hl.centre))); const ts = i !== hl?.centre && hl ? tie(n) : undefined; if (ts !== undefined) tip.append(h("span", null, kindOf(hl.centre) === "d" ? `${nameOf(hl.centre)}: ${shareText(ts)}${ts ? " of premium" : ""}` : `${nameOf(k === "f" ? hl.centre : i)}: ${shareText(ts)}${ts ? ` of ${nameOf(k === "f" ? i : hl.centre)} premium` : ""}`)); else if (c) tip.append(h("span", null, money(c.e)));
     tip.classList.remove("hidden"); tip.style.left = `${Math.min(x + 14, W - 250)}px`; tip.style.top = `${y > H - 90 ? y - 74 : y + 14}px`;
   }
 
@@ -417,7 +448,7 @@ export function createBrain(root, { isDark, sizes = () => null }) {
     }));
     if (open() && st.layout === "network") key.replaceChildren(h("span", "sb-keynote", st.show === "f" ? `${sc ? `Closer companies are more alike in premium mix, business model, size and home market. Links show the three closest scoring ${LINKED}% or more.` : g.dist ? `Closer companies have more of the premium mix in common. Links show the three closest, at ${CLOSE}% or more in common.` : "Each company links to the three with the most similar lines of business, calculated from the notes."}${sizeMax ? ` Dot area shows gross premium written${net$.size ? `; net for ${[...net$].join(" and ")}` : ""}.` : ""}` : "The number beside each characteristic is the count of companies in it."));
     if (sc && flat()) { const k = h("span", "sb-mixkey"); HOMES.forEach(([n, a, b]) => { const s = h("span"), i = h("i"); i.style.background = look === DARK ? b : a; i.style.borderRadius = "50%"; s.append(i, n); k.append(s); }); key.append(k); }
-    if (!(open() && st.layout === "network")) key.replaceChildren(h("span", "sb-keyhead", "Connections"), ...LAYERS.map(([k, l], j) => { const lab = h("label"), c = h("input"), i = h("i"); c.type = "checkbox"; c.checked = st.layers[k]; i.style.background = look[EDGE[k]]; c.addEventListener("change", () => { st.layers[k] = c.checked; refresh(); key.querySelectorAll("input")[j].focus(); }); lab.append(c, i, l); return lab; }), h("span", "sb-keynote", hasShare(d) && hl?.centre && "fl".includes(kindOf(hl.centre)) ? "Percentages show share of company premium. Dot size follows the share. Hollow dots and dashed lines: upper limit (≤) or not disclosed. ≥: minimum." : `Blue dots are companies${sizeMax ? ", sized by gross premium written" : ""}. Dashed: ${hasShare(d) ? "share of premium not reported exactly" : "written, no separate premium figure"}.`));
+    if (!(open() && st.layout === "network")) key.replaceChildren(h("span", "sb-keyhead", "Connections"), ...LAYERS.map(([k, l], j) => { const lab = h("label"), c = h("input"), i = h("i"); c.type = "checkbox"; c.checked = st.layers[k]; i.style.background = look[EDGE[k]]; c.addEventListener("change", () => { st.layers[k] = c.checked; refresh(); key.querySelectorAll("input")[j].focus(); }); lab.append(c, i, l); return lab; }), h("span", "sb-keynote", hl?.centre && kindOf(hl.centre) === "d" && hasShare(d) ? `Percentages show share of company premium. ≤ and hollow dots: upper limit or not disclosed, because most lines use more than one ${TRAIT[nameOf(hl.centre)].view === "mkt" ? "market" : "channel"}.` : hasShare(d) && hl?.centre && "fl".includes(kindOf(hl.centre)) ? "Percentages show share of company premium. Dot size follows the share. Hollow dots and dashed lines: upper limit (≤) or not disclosed. ≥: minimum." : `Blue dots are companies${sizeMax ? ", sized by gross premium written" : ""}. Dashed: ${hasShare(d) ? "share of premium not reported exactly" : "written, no separate premium figure"}.`));
     status.textContent = vis.cut ? `${plural([...vis.on].filter((i) => kindOf(i) === "f").length, "company", "companies")} · ${vis.n} of ${d.entries.length} company-line pairs match` : `Click to open · ${flat() ? "drag to move" : "drag to rotate · shift-drag to move"} · scroll to zoom`;
   }
 
@@ -456,9 +487,17 @@ export function createBrain(root, { isDark, sizes = () => null }) {
 
   // What one company does in the line, place or business model being viewed.
   function connectionCard() {
-    const [f, t] = kindOf(st.sel) === "f" ? [st.sel, st.from] : [st.from, st.sel], c = connection(d, g, nameOf(f), t), box = h("section", "sb-conn"), top = h("div", "sb-row"), fn = nameOf(f), tn = nameOf(t);
+    const [f, t] = kindOf(st.sel) === "f" ? [st.sel, st.from] : [st.from, st.sel], c = kindOf(t) === "d" ? { facts: [], remarks: [], profile: [], unknown: [], lines: [], tagged: 0, of: 0 } : connection(d, g, nameOf(f), t), box = h("section", "sb-conn"), top = h("div", "sb-row"), fn = nameOf(f), tn = nameOf(t);
     const x = btn("sb-x", "×", () => { st.from = null; refresh(); }); x.setAttribute("aria-label", `Close the ${fn} and ${tn} connection`); top.append(h("h4", null, `${fn} · ${tn}`), x); box.append(top);
     if (c.model !== undefined) { box.append(note(c.model)); return box; }
+    if (kindOf(t) === "d") {
+      const T = TRAIT[tn], x = traitFirms(d, tn).get(fn), r = reach(tn, fn), big = h("p", "sb-big"), word = T.view === "mkt" ? "market" : "channel"; box.replaceChildren(top);
+      if (!x.unsure) { big.append(h("b", null, r ? shareText(r)[0].toUpperCase() + shareText(r).slice(1) : "Not disclosed"), h("span", null, `${r ? " of" : ": share of"} ${fn} premium ${T.view === "mkt" ? "written in" : "coming through"} ${T.by}`)); box.append(big); if (r) box.append(split2(r)); box.append(h("p", "sb-foot", r?.pub ? "Published by the company." : r?.k === "is" ? `No other ${word} listed for these lines.` : r ? `Limit, because some lines also use another ${word} or are not split.` : `Premium by ${word} not published.`)); }
+      else box.append(h("p", "sb-foot", "Filings say independent brokers, without wholesale or retail."));
+      const l = x.unsure ? [d.firms[fn].md.match(/## Distribution\n- (.*)/)?.[1]].filter(Boolean) : said(fn, T); if (l.length) box.append(note(l.join("\n\n")));
+      if (x.mine.length) { const lab = (e) => e[T.view].filter((v) => !T.vals.includes(v)).join(", ") || "none", tb = table(["Line", "Share", T.view === "mkt" ? "Other markets" : "Other channels"], [...x.mine].sort(byShare).map((e) => [[link(id("l", e.l)), e.share ? shareText({ v: e.share.v, k: e.share.inside ? "most" : "is" }) : "Not disclosed", lab(e)]])); box.append(tb); }
+      return box;
+    }
     if (kindOf(t) === "l" && hasShare(d)) {
       const s = shareOf(d, fn, tn), big = h("p", "sb-big"); big.append(h("b", null, s ? shareText(s) : "Not disclosed"), h("span", null, s ? ` of ${fn} premium is ${tn}` : `: share of ${fn} premium in ${tn}`)); box.append(big); if (s) box.append(track(s.v, s.k), h("p", "sb-foot", `${mixBasis(fn)}.${s.k === "most" ? ` Upper limit: ${tn} sits inside a larger reported line.` : s.k === "least" ? " Minimum: some premium is not split by line." : ""}`));
     }
@@ -505,6 +544,7 @@ export function createBrain(root, { isDark, sizes = () => null }) {
     if (d.homes?.[n]) { const p = h("p", "sb-size", "Home market: "); p.append(h("span", null, d.homes[n])); out.push(p); }
     if (g.dist) out.push(...mixView(n));
     if (model) out.push(head("Business model"), chips([[id("m", model.name)]]));
+    const tr = g.nodes.filter((x) => x.k === "d" && traitFirms(d, x.n).has(n)); [["dist", "Distribution"], ["mkt", "Market"]].forEach(([v, l]) => { const a = tr.filter((x) => x.view === v).map((x) => { const y = traitFirms(d, x.n).get(n); return [x.id, y.unsure ? "not stated" : `${y.mine.length} of ${y.of} lines`]; }); if (a.length) out.push(head(l), chips(a)); });
     out.push(head("Lines of business", es.length));
     Object.keys(d.lines).filter((l) => !d.lines[l].parent).forEach((p) => { const a = es.filter((e) => (d.lines[e.l].parent || e.l) === p); if (!a.length) return; const ms = shareOf(d, n, p), t = hasShare(d) ? table([`${p}${ms ? `: ${shareText(ms)}` : ""}`, "Share", "Growth"], a.sort((x, y) => byShare(x, y) || x.l.localeCompare(y.l)).map((e) => lineRow(e, e.l === p ? `${p}, reported as a whole` : e.l))) : table([p, "9M 2026 premium", "Change"], a.sort((x, y) => (x.l === p ? -1 : y.l === p ? 1 : 0) || byPrem(x, y)).map((e) => [[link(id("l", e.l), e.l === p ? `${p}, reported as a whole` : e.l), money(e), chg(e.chg)], why(e)])); t.classList.add("num"); out.push(t); });
     out.push(h("p", "sb-foot", "Premium under Delegated and capital structures repeats premium shown in other lines."));
@@ -532,6 +572,22 @@ export function createBrain(root, { isDark, sizes = () => null }) {
     } else out.push(head("Companies", es.length));
     if (!hasShare(d)) groups(es).forEach(([lab, a]) => { const t = table([lab, "9M 2026", "Change"], a.map((e) => [[link(id("f", e.f)), typeof e.prem === "number" ? usd(e.prem) : "–", chg(e.chg)], why(e)])); t.classList.add("num"); out.push(t); });
     if (l.parent) { const has = new Set(es.map((e) => e.f)), w = d.entries.filter((e) => e.l === l.parent && !has.has(e.f) && passes(e, st.cuts)); if (w.length) out.push(head(`${l.parent} reported only as a whole`, w.length), chips(w.map((e) => [id("f", e.f)])), h("p", "sb-foot", `${n} is not confirmed or ruled out for these companies.`)); }
+    return out;
+  }
+  // Remarks on a channel in the Distribution section of a company page.
+  const said = (f, t) => (t.re ? (d.firms[f].md.match(/## Distribution\n([\s\S]*?)(?=\n## |$)/)?.[1] || "").split("\n").filter((l) => l.trim() && t.re.test(uncite(l))).map((l) => l.replace(/^\s*- /, "")) : []);
+  const split2 = (r) => { const t = h("div", "sb-track two"), w = (v, c) => { const i = h("i", c); i.style.width = `${v}%`; if (v > 0) t.append(i); }; w(r.k === "is" ? r.v : r.lo); w(r.k === "is" ? 0 : r.v - r.lo, "with"); return t; };
+  function traitView(n) {
+    const t = TRAIT[n], by = traitFirms(d, n), fs = [...by.keys()].filter((f) => vis.on.has(id("f", f))), word = t.view === "mkt" ? "market" : "channel", out = [h("p", "sb-lead", t.one)];
+    const a = fs.map((f) => [f, by.get(f), reach(n, f)]), sure = a.filter(([, , r]) => r).sort((x, y) => y[2].lo - x[2].lo || y[2].v - x[2].v || x[0].localeCompare(y[0])), no = a.filter(([, x, r]) => !r && !x.unsure), un = a.filter(([, x]) => x.unsure);
+    if (sure.length) {
+      const b = h("div", "sb-shares"); sure.forEach(([f, x, r]) => { const w = h("div", "sb-sharerow"); w.append(link(id("f", f)), split2(r), h("b", null, shareText(r)), h("small", null, r.pub ? "Published by the company" : `${x.mine.length} of ${x.of} lines`)); w.addEventListener("click", (ev) => { if (!ev.target.closest("button")) select(id("f", f)); }); b.append(w); });
+      out.push(head(`Share of company premium: ${n}`, sure.length), b, h("p", "sb-foot", `Solid: lines with no other ${word} listed. Striped: lines also using another ${word}, or premium not split by line, so the exact share is not known. Calculated from the ${word}s listed for each line.`));
+    }
+    if (un.length) { out.push(head("Broker type not stated", un.length)); un.forEach(([f]) => { const w = h("div", "sb-said"); w.append(link(id("f", f)), note(`Filings say independent brokers, without wholesale or retail. ${d.firms[f].md.match(/## Distribution\n- (.*)/)?.[1] || ""}`)); out.push(w); }); }
+    if (no.length) out.push(head("Share not disclosed", no.length), chips(no.map(([f, x]) => [id("f", f), `${x.mine.length} of ${x.of} lines`])));
+    const words = Object.keys(d.firms).filter((f) => vis.on.has(id("f", f))).map((f) => [f, said(f, t)]).filter(([f, l]) => l.length && !by.get(f)?.unsure).sort((x, y) => /\d%/.test(y[1].join()) - /\d%/.test(x[1].join()) || x[0].localeCompare(y[0]));
+    if (words.length) { out.push(head("In company filings and calls", words.length)); words.forEach(([f, l]) => { const w = h("div", "sb-said"); w.append(link(id("f", f)), note(l.join("\n\n"))); out.push(w); }); }
     return out;
   }
   function topic(i) {
@@ -567,6 +623,7 @@ export function createBrain(root, { isDark, sizes = () => null }) {
     const ms = head("Business models");
     ["risk", "written"].forEach((v) => out.push(head(v === "risk" ? "Risk location" : "Place of writing"), placeChips(g.nodes.filter((x) => x.k === "p" && x.view === v).map((x) => [x.id, String(Object.keys(d.places[x.n].links).length)]))));
     out.push(ms, chips(d.models.map((m) => [id("m", m.name), String(m.firms.length)])));
+    [["dist", "Distribution"], ["mkt", "Market"]].forEach(([v, l]) => { const a = g.nodes.filter((x) => x.k === "d" && x.view === v); if (a.length) out.push(head(l), chips(a.map((x) => [x.id, String(topicFirms(d, g, x.id, st.cuts).size)]))); });
     return out;
   }
   function panel(sec) {
@@ -576,12 +633,12 @@ export function createBrain(root, { isDark, sizes = () => null }) {
     const row = h("div", "sb-row"), title = !i && !cmp ? (st.show === "f" ? "Companies" : "Characteristics") : cmp ? "Comparison" : st.doc ? (kindOf(i) === "s" ? `Sources: ${nameOf(i)}` : nameOf(i)) : i ? nameOf(i) : "Library";
     if (st.hist.length) row.append(btn("ghost", "Back", back)); const tt = h("h3", null, title); if (i && kindOf(i) === "f") tt.append(h("span", null, d.firms[nameOf(i)].tk)); row.append(tt); top.append(row);
     if (i && !st.doc) {
-      const r2 = h("div", "sb-row"), n = g.ix[i]; r2.append(h("span", `sb-kind k-${n.k}`, n.k === "p" ? (n.view === "risk" ? "Risk location" : "Place of writing") : KIND[n.k])); const has = st.pins.includes(i); r2.append(btn("ghost", has ? "Unpin" : "Pin to compare", () => pin(i)));
-      if (n.k !== "m") { const tg = h("div", "toggle"); [["summary", "Summary"], ["full", "Full profile"]].forEach(([k, t]) => tg.append(btn(st.view === k ? "on" : "", t, () => { st.view = k; refresh(); }))); r2.append(tg); } top.append(r2);
+      const r2 = h("div", "sb-row"), n = g.ix[i]; r2.append(h("span", `sb-kind k-${n.k}`, n.k === "p" ? (n.view === "risk" ? "Risk location" : "Place of writing") : kindName(n))); const has = st.pins.includes(i); r2.append(btn("ghost", has ? "Unpin" : "Pin to compare", () => pin(i)));
+      if (n.k !== "m" && n.k !== "d") { const tg = h("div", "toggle"); [["summary", "Summary"], ["full", "Full profile"]].forEach(([k, t]) => tg.append(btn(st.view === k ? "on" : "", t, () => { st.view = k; refresh(); }))); r2.append(tg); } top.append(r2);
     }
     if (st.doc) { const m = h("div", "sb-md"); renderNote(m, kindOf(i) === "s" ? d.sources[nameOf(i)] : d.comparison, go); body.append(m); }
-    else if (full && kindOf(i) !== "m") { const m = h("div", "sb-md"), n = nameOf(i), k = kindOf(i); renderNote(m, k === "f" ? d.firms[n].md : k === "l" ? d.lines[n].md : d.places[n].md, go); body.append(m); }
-    else body.append(...(cmp ? compare() : !i ? home() : kindOf(i) === "f" ? company(nameOf(i)) : kindOf(i) === "l" ? lineView(nameOf(i)) : topic(i)));
+    else if (full && !"md".includes(kindOf(i))) { const m = h("div", "sb-md"), n = nameOf(i), k = kindOf(i); renderNote(m, k === "f" ? d.firms[n].md : k === "l" ? d.lines[n].md : d.places[n].md, go); body.append(m); }
+    else body.append(...(cmp ? compare() : !i ? home() : kindOf(i) === "f" ? company(nameOf(i)) : kindOf(i) === "l" ? lineView(nameOf(i)) : kindOf(i) === "d" ? traitView(nameOf(i)) : topic(i)));
     if (st.from && st.sel && !st.doc && !cmp) { body.prepend(connectionCard()); if (kindOf(st.sel) !== "f") [...body.querySelectorAll(":scope > .sb-tw td:first-child .sb-link")].filter((x) => x.textContent === nameOf(st.from)).forEach((x) => x.closest("tr").classList.add("sb-me")); }
     body.scrollTop = 0; if (sec) { const t = [...body.querySelectorAll("[data-sec]")].find((x) => x.dataset.sec.toLowerCase() === sec.toLowerCase()); if (t) { t.classList.add("sb-hit"); body.scrollTop = t.offsetTop - body.offsetTop - 8; } }
   }
@@ -592,7 +649,7 @@ export function createBrain(root, { isDark, sizes = () => null }) {
   function searchFor(q) {
     q = q.trim().toLowerCase(); if (!q) return [];
     const score = (n) => { const nm = n.n.toLowerCase(), tk = n.k === "f" ? d.firms[n.n].tk.toLowerCase() : "", al = ALIAS[n.id] || ""; return tk === q || nm === q ? 0 : nm.startsWith(q) ? 1 : tk.startsWith(q) ? 2 : nm.split(/[\s,&-]+/).some((w) => w.startsWith(q)) || ` ${al}`.includes(` ${q}`) ? 3 : nm.includes(q) ? 4 : 9; };
-    const a = g.nodes.map((n) => [score(n), n]).filter(([s]) => s < 9).sort((x, y) => x[0] - y[0] || (x[1].parent ? 1 : 0) - (y[1].parent ? 1 : 0)).slice(0, 9).map(([, n]) => ({ id: n.id, sub: n.k === "f" ? `${d.firms[n.n].tk} · ${d.firms[n.n].short}` : n.k === "l" ? `${n.parent || "Main line"} · ${plural(companiesIn(d, g, n.n).size, "company", "companies")}${leaders(n.n)}` : n.parent ? `${KIND[n.k]} · ${n.parent}` : KIND[n.k] }));
+    const a = g.nodes.map((n) => [score(n), n]).filter(([s]) => s < 9).sort((x, y) => x[0] - y[0] || (x[1].parent ? 1 : 0) - (y[1].parent ? 1 : 0)).slice(0, 9).map(([, n]) => ({ id: n.id, sub: n.k === "f" ? `${d.firms[n.n].tk} · ${d.firms[n.n].short}` : n.k === "l" ? `${n.parent || "Main line"} · ${plural(companiesIn(d, g, n.n).size, "company", "companies")}${leaders(n.n)}` : n.parent ? `${KIND[n.k]} · ${n.parent}` : n.k === "d" ? `${kindName(n)} · ${plural(topicFirms(d, g, n.id).size, "company", "companies")}` : KIND[n.k] }));
     if (q.length >= 3 && a.length < 9) { const seen = new Set(a.map((x) => x.id)); const text = (s) => s.replace(/\(\[\[Sources[^\]]*\]\]\)/g, "").replace(/\[\[(?:[A-Z][\w ]* - )?([^\]|#]*)[^\]|]*(?:\|([^\]]*))?\]\]/g, (_, x, y) => y || x).replace(/[*#|]+/g, " ").replace(/\s+/g, " ");
       for (const n of g.nodes) { if (a.length >= 12) break; const md = n.k === "f" ? d.firms[n.n].md : n.k === "l" ? d.lines[n.n].md : n.k === "p" ? d.places[n.n].md : ""; if (seen.has(n.id) || !md) continue; const t = text(md), k = t.toLowerCase().indexOf(q); if (k >= 0) a.push({ id: n.id, sub: `…${t.slice(Math.max(0, k - 30), k + q.length + 50).trim()}…`, full: true }); } }
     return a;
