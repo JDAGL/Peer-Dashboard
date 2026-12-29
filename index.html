@@ -533,7 +533,7 @@ async function loadData() {
   const years = [...new Set(state.data.periods.map((p) => p.fy))];
   if (!years.includes(state.view.fy)) Object.assign(state.view, latestPeriod(state.data));
   $("noData").classList.add("hidden"); $("dashBody").classList.remove("hidden");
-  renderControls(); render(); if (state.tab === "charts") renderChartsTab(); if (state.tab === "reserving") renderReservingTab(); if (state.tab === "uw") renderUwTab(); if (state.tab === "univ") renderUnivTab(); if (state.tab === "recap") renderRecapTab(); if (state.tab === "capital") renderCapitalTab(); if (state.tab === "capstr") renderCapStrTab();
+  renderControls(); render(); if (state.tab === "charts") renderChartsTab(); if (state.tab === "reserving") renderReservingTab(); if (state.tab === "uw") renderUwTab(); if (state.tab === "univ") renderUnivTab(); if (state.tab === "recap") renderRecapTab(); if (state.tab === "capital") renderCapitalTab(); if (state.tab === "capstr") renderCapStrTab(); if (state.tab === "brain") renderBrainTab();
 }
 
 async function loadHistory() {
@@ -963,9 +963,14 @@ $("iSort").addEventListener("change", (e) => { state.ist.sort = e.target.value; 
 
 // ---------- Market Map ----------
 let brain = null, brainRow = null;
+// Company size on the map: the tracker's own trailing twelve months, so the figure matches every other tab.
+function brainSizes() {
+  if (!state.data) return null; const p = latestPeriod(state.data), rows = compute(state.data, { type: "TTM", ...p }).rows.filter((r) => r.qWithData >= 4 && typeof r.detail.npe === "number");
+  return rows.length ? { label: `trailing twelve months to Q${p.q} ${p.fy}`, by: Object.fromEntries(rows.map((r) => [r.ticker, r.detail.npe])) } : null;
+}
 async function renderBrainTab() {
   const row = state.lbRow; if (!row) return;
-  brain ||= createBrain($("brainArea"), { isDark: isTerm });
+  brain ||= createBrain($("brainArea"), { isDark: isTerm, sizes: brainSizes });
   if (brainRow !== row.id) {
     $("brainInfo").textContent = "Loading the library…";
     const { data, error } = await sb.from("dash_uploads").select("data").eq("id", row.id).single();
