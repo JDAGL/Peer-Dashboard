@@ -181,8 +181,13 @@ html.term #dupontShapes g.viz-hit:hover .dp-tile, html.term #dupontShapes g.viz-
 
 /* Home */
 html.term nav button[data-tab="home"] { counter-increment:none; } html.term nav button[data-tab="home"]::before { content:none; }
-html.term #home { padding:14px 16px; font-family:"IBM Plex Sans Condensed","Arial Narrow",Arial,sans-serif; }
-html.term .home-title { color:var(--tw); } html.term .home-sub { color:#c9c9c4; } html.term .home-group { color:var(--td); }
-html.term .home-btn { background:#121216; border-color:#3a3a40; border-left-color:#ffa028; color:#e4e4de; }
-html.term .home-btn b, html.term .home-arrow { color:#ffa028; }
-html.term .home-btn:hover { background:var(--hover); border-color:#ffa028; }
+html.term #home { padding:0 6px; }
+html.term .home-title { margin:6px 0 0; padding:5px 10px; background:#1b1b20; border:1px solid var(--line); border-bottom-color:#c97a12; color:var(--tw); font-size:14px; text-transform:uppercase; }
+html.term .home-sub { padding:9px 10px; border:1px solid var(--line); border-top:0; background:var(--tp); color:var(--tw); font-size:14px; }
+html.term .home-panel { margin:6px 0; border:1px solid var(--line); background:var(--tp); }
+html.term .home-group { margin:0; padding:4px 10px; background:#1b1b20; border:0; border-bottom:1px solid #c97a12; color:var(--tw); font-size:12px; font-weight:700; text-transform:uppercase; }
+html.term .home-grid { gap:1px; }
+html.term .home-btn { min-height:118px; padding:14px; background:#000; border:0; box-shadow:0 0 0 1px var(--line); color:var(--tw); align-items:stretch; }
+html.term .home-btn b { font-size:17px; color:#ffa028; text-transform:uppercase; margin-bottom:8px; } html.term .home-num { color:var(--tw); } html.term .home-desc { font-size:14px; line-height:1.5; }
+html.term .home-go { align-self:flex-end; flex:none; padding:4px 9px; background:#0f7a43; color:#fff; font-size:12px; font-weight:700; }
+html.term .home-btn:hover { background:var(--hover); box-shadow:inset 0 0 0 1px #ffa028; } html.term .home-btn:focus-visible { outline-offset:-3px; }
