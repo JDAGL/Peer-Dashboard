@@ -353,7 +353,7 @@ export function createBrain(root, { isDark, sizes = () => null }) {
   const hide = () => tip.classList.add("hidden");
   function show(i, x, y) {
     const n = g.ix[i], k = kindOf(i); tip.replaceChildren(h("strong", null, n.n), h("span", null, k === "f" ? `${d.firms[n.n].short}${size$[n.n] ? ` · ${big$(size$[n.n])}` : ""}` : k === "l" ? `${n.parent ? n.parent + " · " : ""}${plural(companiesIn(d, g, n.n, st.cuts).size, "company", "companies")}` : `${k === "p" ? (n.view === "risk" ? "Risk location" : "Place of writing") : KIND[k]} · ${plural(topicFirms(d, g, i).size, "company", "companies")}`));
-    if (k === "f" && g.dist && open()) { const x = closest(d, n.n).slice(0, 2); tip.append(h("span", null, `Closest by premium mix: ${x.map((y) => `${y.n} ${Math.round(y.v)}%`).join(", ")}`)); }
+    if (k === "f" && g.dist && open()) { const x = closest(d, n.n).slice(0, 2); tip.append(h("span", null, `${d.firms[n.n].mix.limit ? "Only partly comparable by line. " : ""}Closest by premium mix: ${x.map((y) => `${y.n} ${Math.round(y.v)}%`).join(", ")}`)); }
     const c = hl?.centre && i !== hl.centre && g.edges.find((e) => e.e && ((e.a === i && e.b === hl.centre) || (e.b === i && e.a === hl.centre))); if (c) tip.append(h("span", null, money(c.e)));
     tip.classList.remove("hidden"); tip.style.left = `${Math.min(x + 14, W - 250)}px`; tip.style.top = `${y > H - 90 ? y - 74 : y + 14}px`;
   }
@@ -417,7 +417,8 @@ export function createBrain(root, { isDark, sizes = () => null }) {
   function mixView(n) {
     const near = closest(d, n), top = near.slice(0, 5), out = [head("Premium mix"), mixKey([n, ...top.map((x) => x.n)])], box = h("div", "sb-mixes"); box.append(mixRow(n, "")); out.push(box);
     const t = h("details", "sb-tree"), rows = d.firms[n].mix.rows; t.append(h("summary", null, `Share by line: ${mixBasis(n)[0].toLowerCase()}${mixBasis(n).slice(1)}`), table(["Line", "Group", "Share"], rows.map(([l, grp, v]) => [[l, grp, `${v.toFixed(1)}%`]])), note(d.firms[n].mix.note)); t.querySelector(".sb-tw").classList.add("last"); out.push(t);
-    out.push(head("Closest companies by premium mix")); if (near[0].v < CLOSE) out.push(h("p", "sb-lead", `No company has ${CLOSE}% or more in common.`));
+    const m = d.firms[n].mix; if (m.units) { const u = h("details", "sb-tree"); u.append(h("summary", null, "Revenue by unit, first nine months of 2026"), table(["Segment", "Unit", "Revenue"], m.units.map((x) => [[...x]])), note(m.unitsNote)); u.querySelector(".sb-tw").classList.add("last"); out.push(u); }
+    out.push(head("Closest companies by premium mix")); if (m.limit) out.push(h("p", "sb-lead", m.limit)); else if (near[0].v < CLOSE) out.push(h("p", "sb-lead", `No company has ${CLOSE}% or more in common.`));
     const list2 = h("div", "sb-mixes"); top.forEach((x) => list2.append(mixRow(x.n, `${Math.round(x.v)}%`, x.lines.slice(0, 3).map(([l, v]) => `${l} ${pc(v)}`).join(" · "), true))); out.push(list2);
     const loose = rows.filter(([l]) => LOOSE(l)).reduce((a, [, , v]) => a + v, 0);
     out.push(h("p", "sb-foot", `Percent in common: the smaller of the two shares in every line, added up. Calculated. Text under each bar shows the largest lines in common.${loose >= 1 ? ` ${Math.round(loose)}% of ${n} premium is not split by line or sits in other specialty, and never counts as common, so the figures are minimums.` : ""} Periods and premium bases differ by company.`)); return out;
